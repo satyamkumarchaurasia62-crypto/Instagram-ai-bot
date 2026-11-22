@@ -51,7 +51,7 @@ async function sendInstagramReply(recipientId, messageText, commentId) {
     }
 }
 
-// Function to get AI response using Gemini API for direct messages & FAQs
+// Function to get AI response using Gemini API via Axios
 async function getAiFaqResponse(userMessage) {
     try {
         const apiKey = process.env.GEMINI_API_KEY;
@@ -59,7 +59,6 @@ async function getAiFaqResponse(userMessage) {
             return "Namaste! Welcome to Pinki Latest Fashions. How can we help you today?";
         }
 
-        // Read FAQ / Privacy policy data
         let faqContext = "";
         const faqPath = path.join(__dirname, 'faq-data.json');
         if (fs.existsSync(faqPath)) {
@@ -138,7 +137,7 @@ app.post('/webhook', async (req, res) => {
                 }
             }
 
-            // 2. Handle Direct Messages (DMs) webhook events with Welcome + AI check
+            // 2. Handle Direct Messages (DMs) webhook events
             const messaging = entry.messaging || [];
             for (const event of messaging) {
                 if (event.message && event.message.text && !event.message.is_echo) {
@@ -148,12 +147,10 @@ app.post('/webhook', async (req, res) => {
 
                     console.log(`Received DM from ${senderId}: ${messageText}`);
 
-                    // Agar user ne sirf hi, hello ya aam greetings bheji hai
                     if (["hi", "hello", "hey", "hii", "namaste", "start"].includes(lowerMsg)) {
                         const welcomeReply = "Namaste! 🙏 Welcome to Pinki Latest Fashions. Ab main aapki kya sahayata kar sakta hoon?";
                         await sendInstagramReply(senderId, welcomeReply, null);
                     } else {
-                        // Agar koi sawal ya query hai toh Gemini AI aur FAQ data se answer generate karo
                         const aiReply = await getAiFaqResponse(messageText);
                         await sendInstagramReply(senderId, aiReply, null);
                     }
