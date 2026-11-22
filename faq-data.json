@@ -1,0 +1,47 @@
+[
+  {
+    "category": "about_store",
+    "keywords": ["about", "who are you", "pinki latest fashions", "trusted", "registered", "udyam", "msme", "genuine", "real"],
+    "answer": "Pinki Latest Fashions is a Govt. Registered MSME Enterprise (Udyam Reg No: UDYAM-UP-28-0178340) offering ready-to-wear ladies designer and ethnic wear at the lowest possible prices with complete transparency and hassle-free refunds."
+  },
+  {
+    "category": "account_login",
+    "keywords": ["account", "login", "sign up", "register", "google", "password", "otp", "verify"],
+    "answer": "A verified account is mandatory to place orders and receive smooth refunds. You can sign up via Google Authentication or Manual Sign Up (requires both mobile and email verification). Important: Your account name must match your bank account name, as refunds are not processed to third-party accounts."
+  },
+  {
+    "category": "payment_cod_upi",
+    "keywords": ["payment", "cod", "cash on delivery", "upi", "bank", "utr", "screenshot", "pay", "charges", "extra fee"],
+    "answer": "We offer both Cash on Delivery (COD) with zero extra fees and Online UPI / Bank Payment. For Online UPI orders, you must pay the exact amount to our store UPI/QR and upload the 12-digit UTR number along with the payment screenshot, otherwise the order will be cancelled."
+  },
+  {
+    "category": "delivery_shipping",
+    "keywords": ["delivery", "shipping", "kab tak", "days", "time", "free delivery", "charges", "tracking", "courier", "order kahan hai"],
+    "answer": "Delivery timelines: 1 to 3 days for Local & NCR, approx. 7 days for 500–600 km distance, and 8 to 10 days for 1000–2000 km Pan-India. Delivery is FREE on orders of ₹999 or above. Once dispatched, your courier partner name and live tracking ID are updated in your order details."
+  },
+  {
+    "category": "unboxing_damaged",
+    "keywords": ["unboxing", "video", "damaged", "torn", "defect", "wrong item", "broken", "proof"],
+    "answer": "Recording a clear, uncut 360-degree unboxing video while opening the parcel is strictly mandatory. For any torn, damaged, or wrong item, raise a request within 24 to 48 hours of delivery with the unboxing video and clear photos. Requests without video proof or after 48 hours are not accepted."
+  },
+  {
+    "category": "cancellation",
+    "keywords": ["cancel", "cancellation", "order cancel"],
+    "answer": "Orders can only be cancelled within 24 hours of placement (before acceptance or dispatch). For prepaid UPI orders, please provide your valid UPI ID or bank details along with the payment screenshot during cancellation for a refund."
+  },
+  {
+    "category": "return_exchange",
+    "keywords": ["return", "exchange", "size", "fit", "dislike", "pickup", "tags", "wapas"],
+    "answer": "Returns/exchanges are accepted only for size fitting issues or product dislike, provided the outfit is unused with all original tags intact. If there is no fault from our side, return courier pickup charges are deducted from the refund. If the mistake is ours, pickup is 100% free."
+  },
+  {
+    "category": "refund_process",
+    "keywords": ["refund", "money back", "paisa", "credit", "bank account", "how long"],
+    "answer": "Once your returned parcel reaches our warehouse and passes quality inspection, your refund is credited directly to your UPI ID or Bank Account within 12 to 27 hours."
+  },
+  {
+    "category": "contact_support",
+    "keywords": ["contact", "number", "whatsapp", "helpline", "address", "location", "store", "support", "help"],
+    "answer": "You can reach us on our Customer Helpline & WhatsApp at +91 8130748293. Our store is located at Omicron-1, EWS Apartment, Lal Building, Block-C 193, Gautam Buddha Nagar, Uttar Pradesh."
+  }
+]
