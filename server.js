@@ -1,85 +1,83 @@
+const express = require('express');
+const bodyParser = require('body-parser');
+const fs = require('fs');
+const path = require('path');
+
+const app = express(); // यह लाइन सबसे ऊपर होना जरूरी है!
+app.use(bodyParser.json());
+
+const PORT = process.env.PORT || 10000;
+
+// 1. Webhook Verification (GET Endpoint for Meta Setup)
+app.get('/webhook', (req, res) => {
+    const VERIFY_TOKEN = process.env.VERIFY_TOKEN || "pinkibotverify123"; // अपना वेरीफाई टोकन यहाँ चेक कर लेना
+
+    const mode = req.query['hub.mode'];
+    const token = req.query['hub.verify_token'];
+    const challenge = req.query['hub.challenge'];
+
+    if (mode && token) {
+        if (mode === 'subscribe' && token === VERIFY_TOKEN) {
+            console.log('WEBHOOK_VERIFIED');
+            res.status(200).send(challenge);
+        } else {
+            res.sendStatus(403);
+        }
+    } else {
+        res.sendStatus(400);
+    }
+});
+
+// 2. Webhook Event Handler (POST Endpoint for Messages & Comments)
 app.post('/webhook', async (req, res) => {
     const body = req.body;
     
-    // सबसे पहले जो भी डेटा मेटा से आ रहा है उसे लॉग में प्रिंट करें
+    // हर छोटे-बड़े पेलोड को Render के लॉक्स में साफ़ छापने के लिए
     console.log("Incoming Webhook Payload:", JSON.stringify(body, null, 2));
 
-    // मेटा के Test बटन वाले सैंपल डेटा को हैंडल करने के लिए
+    // मेटा के Test बटन वाले सैंपल डेटा को तुरंत हैंडल करने के लिए
     if (body.sample) {
         console.log("Meta Test Webhook Received Successfully!");
         return res.status(200).send('TEST_EVENT_RECEIVED');
     }
 
-    if (body.object === 'instagram') {
-        for (const entry of body.entry) {
-            // 1. Handle Comments & Messages via 'changes' (New Instagram API format)
-            const changes = entry.changes || [];
-            for (const change of changes) {
-                if (change.field === 'comments') {
-                    const commentText = change.value.text.trim().toLowerCase();
-                    const reelId = change.value.media.id;
-                    const userId = change.value.from.id;
-                    const commentId = change.value.id;
-
-                    const reelsFilePath = path.join(__dirname, 'reels-data.json');
-                    if (fs.existsSync(reelsFilePath)) {
-                        const reels = JSON.parse(fs.readFileSync(reelsFilePath, 'utf8'));
-                        const matchedReel = reels.find(r => r.reelId === reelId && r.keyword === commentText);
-
-                        if (matchedReel) {
-                            const usersFilePath = path.join(__dirname, 'users-history.json');
-                            let usersHistory = fs.existsSync(usersFilePath) ? JSON.parse(fs.readFileSync(usersFilePath, 'utf8')) : [];
-
-                            if (usersHistory.includes(userId)) {
-                                console.log(`User ${userId} already claimed.`);
-                            } else {
-                                await sendInstagramReply(null, STORE_CONFIG.publicCommentReply, commentId);
-                                await sendInstagramReply(userId, matchedReel.dmMessage, null);
-
-                                usersHistory.push(userId);
-                                fs.writeFileSync(usersFilePath, JSON.stringify(usersHistory, null, 2));
-                            }
-                        }
+    try {
+        if (body.object === 'instagram') {
+            for (const entry of (body.entry || [])) {
+                
+                // --- Part A: Handle changes (Comments / Mentions / New API format) ---
+                const changes = entry.changes || [];
+                for (const change of changes) {
+                    console.log(`Detected change field: ${change.field}`);
+                    
+                    if (change.field === 'comments' && change.value) {
+                        console.log("New Comment Received:", JSON.stringify(change.value));
+                    } 
+                    else if (change.field === 'messages' && change.value) {
+                        console.log("New Message via changes:", JSON.stringify(change.value));
                     }
-                } else if (change.field === 'messages' && change.value?.message?.text) {
-                    const senderId = change.value.sender.id;
-                    const messageText = change.value.message.text.trim();
-                    const lowerMsg = messageText.toLowerCase();
+                }
 
-                    console.log(`Received DM (via changes) from ${senderId}: ${messageText}`);
-
-                    if (["hi", "hello", "hey", "hii", "namaste", "start"].includes(lowerMsg)) {
-                        const welcomeReply = "Namaste! 🙏 Welcome to Pinki Latest Fashions. Ab main aapki kya sahayata kar sakta hoon?";
-                        await sendInstagramReply(senderId, welcomeReply, null);
-                    } else {
-                        const aiReply = await getAiFaqResponse(messageText);
-                        await sendInstagramReply(senderId, aiReply, null);
+                // --- Part B: Handle messaging (Classic DM format) ---
+                const messaging = entry.messaging || [];
+                for (const event of messaging) {
+                    if (event.message && event.message.text && !event.message.is_echo) {
+                        const senderId = event.sender.id;
+                        const messageText = event.message.text.trim();
+                        console.log(`Received DM from ${senderId}: ${messageText}`);
                     }
                 }
             }
-
-            // 2. Handle Direct Messages (DMs) via 'messaging' (Classic format)
-            const messaging = entry.messaging || [];
-            for (const event of messaging) {
-                if (event.message && event.message.text && !event.message.is_echo) {
-                    const senderId = event.sender.id;
-                    const messageText = event.message.text.trim();
-                    const lowerMsg = messageText.toLowerCase();
-
-                    console.log(`Received DM (via messaging) from ${senderId}: ${messageText}`);
-
-                    if (["hi", "hello", "hey", "hii", "namaste", "start"].includes(lowerMsg)) {
-                        const welcomeReply = "Namaste! 🙏 Welcome to Pinki Latest Fashions. Ab main aapki kya sahayata kar sakta hoon?";
-                        await sendInstagramReply(senderId, welcomeReply, null);
-                    } else {
-                        const aiReply = await getAiFaqResponse(messageText);
-                        await sendInstagramReply(senderId, aiReply, null);
-                    }
-                }
-            }
+            return res.status(200).send('EVENT_RECEIVED');
+        } else {
+            return res.sendStatus(404);
         }
-        res.status(200).send('EVENT_RECEIVED');
-    } else {
-        res.sendStatus(404);
+    } catch (err) {
+        console.error("Error processing webhook:", err);
+        return res.status(500).send('Internal Server Error');
     }
+});
+
+app.listen(PORT, () => {
+    console.log(`Pinki Bot Server is running on port ${PORT}`);
 });
