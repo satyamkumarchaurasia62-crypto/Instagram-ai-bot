@@ -9,12 +9,6 @@ const STORE_CONFIG = require('./config');
 const app = express();
 app.use(bodyParser.json());
 
-// Google Generative AI (Gemini) setup if needed or axios call to Gemini
-// Let's implement Google Gen AI or direct Gemini API call for answering FAQ/Privacy Policy from faq-data.json
-const { GoogleGenAI } = require('@google/genai');
-// Or using fetch / axios for Gemini API if GEMINI_API_KEY is provided, 
-// let's support GEMINI_API_KEY via process.env.GEMINI_API_KEY
-
 app.get('/admin', (req, res) => {
     res.sendFile(path.join(__dirname, 'admin.html'));
 });
@@ -87,10 +81,10 @@ Please answer the user's question politely and accurately based on the store dat
         });
 
         const replyText = response.data?.candidates?.[0]?.content?.parts?.[0]?.text;
-        return replyText || "Namaste! Thank you for reaching out to Pinki Latest Fashions. How can we assist you?";
+        return replyText || "Namaste! Welcome to Pinki Latest Fashions. How can we help you today?";
     } catch (err) {
         console.log("Gemini AI Error:", err.message);
-        return "Namaste! Welcome to Pinki Latest Fashions. Please let us know how we can help you!";
+        return "Namaste! Welcome to Pinki Latest Fashions. How can we help you today?";
     }
 }
 
@@ -112,7 +106,7 @@ app.post('/webhook', async (req, res) => {
 
     if (body.object === 'instagram') {
         for (const entry of body.entry) {
-            // 1. Handle Comments / Mentions webhook events
+            // 1. Handle Comments webhook events
             const changes = entry.changes || [];
             for (const change of changes) {
                 if (change.field === 'comments') {
@@ -144,20 +138,25 @@ app.post('/webhook', async (req, res) => {
                 }
             }
 
-            // 2. Handle Direct Messages (DMs) webhook events
+            // 2. Handle Direct Messages (DMs) webhook events with Welcome + AI check
             const messaging = entry.messaging || [];
             for (const event of messaging) {
                 if (event.message && event.message.text && !event.message.is_echo) {
                     const senderId = event.sender.id;
-                    const messageText = event.message.text;
+                    const messageText = event.message.text.trim();
+                    const lowerMsg = messageText.toLowerCase();
 
                     console.log(`Received DM from ${senderId}: ${messageText}`);
 
-                    // Generate AI reply using FAQ / Privacy Policy data
-                    const aiReply = await getAiFaqResponse(messageText);
-
-                    // Send reply back to user via Instagram DM
-                    await sendInstagramReply(senderId, aiReply, null);
+                    // Agar user ne sirf hi, hello ya aam greetings bheji hai
+                    if (["hi", "hello", "hey", "hii", "namaste", "start"].includes(lowerMsg)) {
+                        const welcomeReply = "Namaste! 🙏 Welcome to Pinki Latest Fashions. Ab main aapki kya sahayata kar sakta hoon?";
+                        await sendInstagramReply(senderId, welcomeReply, null);
+                    } else {
+                        // Agar koi sawal ya query hai toh Gemini AI aur FAQ data se answer generate karo
+                        const aiReply = await getAiFaqResponse(messageText);
+                        await sendInstagramReply(senderId, aiReply, null);
+                    }
                 }
             }
         }
