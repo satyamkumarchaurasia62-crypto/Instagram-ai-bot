@@ -1,10 +1,10 @@
 {
-  "name": "pinki-bot",
+  "name": "instagram-ai-bot",
   "version": "1.0.0",
   "description": "Instagram and Facebook Webhook Bot",
-  "main": "index.js",
+  "main": "server.js",
   "scripts": {
-    "start": "node index.js"
+    "start": "node server.js"
   },
   "dependencies": {
     "axios": "^1.6.8",
