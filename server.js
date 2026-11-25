@@ -1,12 +1,13 @@
 const express = require('express');
 const bodyParser = require('body-parser');
-const axios = require('axios'); // API call karne ke liye axios zaroori hai
+const axios = require('axios');
+const config = require('./config'); // config.js ko yahan import kiya hai
 
 const app = express();
 app.use(bodyParser.json());
 
 const PORT = process.env.PORT || 10000;
-const PAGE_ACCESS_TOKEN = process.env.FACEBOOK_PAGE_ACCESS_TOKEN;
+const PAGE_ACCESS_TOKEN = config.accessToken; // Seedha config se token utha liya
 
 // 1. Webhook Verification (GET Endpoint for Meta Setup)
 app.get('/webhook', (req, res) => {
@@ -68,7 +69,6 @@ app.post('/webhook', async (req, res) => {
                     else if (change.field === 'messages' && change.value) {
                         console.log("New Message via changes:", JSON.stringify(change.value));
                         
-                        // Yahan agar test tool se data aaya hai aur sender id milti hai toh reply bhej sakte hain
                         const senderId = change.value.sender ? change.value.sender.id : null;
                         if (senderId) {
                             await sendInstagramMessage(senderId, "Namaste! Ye Test Tool ka auto-reply hai.");
@@ -84,8 +84,7 @@ app.post('/webhook', async (req, res) => {
                         const messageText = event.message.text.trim();
                         console.log(`Received DM from ${senderId}: ${messageText}`);
 
-                        // Yahan user ke message ke mutabiq auto-reply bhej rahe hain
-                        let replyText = `Aapne bola: "${messageText}". Main Pinki Bot hoon, jaldi hi aapko poori details deta hoon!`;
+                        let replyText = `Aapne bola: "${messageText}". Main ${config.storeName} ka Bot hoon, jaldi hi aapko poori details deta hoon!`;
                         await sendInstagramMessage(senderId, replyText);
                     }
                 }
