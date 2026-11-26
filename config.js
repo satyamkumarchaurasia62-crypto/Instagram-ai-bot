@@ -2,7 +2,7 @@
 const STORE_CONFIG = {
   storeName: "Pinki Latest Fashions",
   websiteUrl: "https://pinkilatestfashions.in",
-  accessToken: "EAAYGx1fWZC7sBTJ47IHgBWz53Tl7DIRJ3FOn4P8P3Q3evidcmzSy5llQ92qaZAFsiV3QxwxYwBSgL5mghLZAVxRlp0ZCDOyd6ZAHtBZCAWZBiDSGbhjZBaLap1YgtTD35sK8byC7OArQpNFJGEQd1ksYxgqJZBG329ZCtQo8vkG34nIAwrnSH5Liw5ZC9UWLoIJ",
+  accessToken: "EAAYGx1fWZC7sBTIxdspOFIFt2ZC6mskLXM0Vz4SOnYpHLLiSfEoXQZCZAeFpSz3vZCLqGYOK4gu0VUudatJ4NZBuC0bPxZAHMo3yRVXCRA38PU2ujimkn6xk27sRZBE8SKBF3KkXO3BJaSnhnG0veHUlbeEKfsMazBFp7sNzP2pvd5Y4MKOVpT9mJ9ewaMYc0T1yoRPwr77gEqAgccbsxDZAybK6wsxCrwqMIxsZCGskbJu7OpcMsto4iQOZArpuCnQYePHlofFXsvA8Rui5w53Tz0BKYtX",
   publicCommentReply: "Check your DM and enjoy 😊✨",
   alreadyClaimedMessage: "Namaste! 😊 Aap apna special coupon pehle hi claim kar chuke hain.",
   followRequiredMessage: "Hello ji! ✨ Yeh special coupon sirf hamare followers ke liye hai. Please pehle page ko Follow karein!"
