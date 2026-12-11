@@ -7,7 +7,7 @@ const app = express();
 app.use(bodyParser.json());
 
 const PORT = process.env.PORT || 10000;
-const PAGE_ACCESS_TOKEN = config.accessToken; // Seedha config se token utha liya
+const PAGE_ACCESS_TOKEN = "Instagram_ai_123"// Seedha config se token utha liya
 
 // 1. Webhook Verification (GET Endpoint for Meta Setup)
 app.get('/webhook', (req, res) => {
