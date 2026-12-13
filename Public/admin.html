@@ -1,1 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pinki Latest Fashions - Bot Admin Panel</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f4f6f9;
+            margin: 0;
+            padding: 20px;
+        }
+        .container {
+            max-width: 600px;
+            background: #ffffff;
+            padding: 25px;
+            border-radius: 10px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+            margin: auto;
+        }
+        h2 {
+            color: #d63384;
+            text-align: center;
+            margin-bottom: 20px;
+        }
+        .form-group {
+            margin-bottom: 15px;
+        }
+        label {
+            display: block;
+            font-weight: bold;
+            margin-bottom: 5px;
+            color: #333;
+        }
+        input[type="text"], textarea {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+            box-sizing: border-box;
+        }
+        textarea {
+            resize: vertical;
+            height: 80px;
+        }
+        .checkbox-group {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-top: 10px;
+        }
+        .checkbox-group input {
+            width: 18px;
+            height: 18px;
+        }
+        button {
+            background-color: #d63384;
+            color: white;
+            border: none;
+            padding: 12px;
+            width: 100%;
+            border-radius: 5px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            margin-top: 10px;
+        }
+        button:hover {
+            background-color: #b0246c;
+        }
+    </style>
+</head>
+<body>
 
+    <div class="container">
+        <h2>Pinki Latest Fashions - Bot Admin</h2>
+        
+        <form id="reelForm">
+            <div class="form-group">
+                <label for="reelUrl">Instagram Reel URL:</label>
+                <input type="text" id="reelUrl" placeholder="https://www.instagram.com/reel/..." required>
+            </div>
+
+            <div class="form-group">
+                <label for="keyword">Trigger Keyword:</label>
+                <input type="text" id="keyword" placeholder="Jaise: satyam" required>
+            </div>
+
+            <div class="form-group">
+                <label for="couponCode">Coupon Code:</label>
+                <input type="text" id="couponCode" placeholder="Jaise: PINKI100" required>
+            </div>
+
+            <div class="form-group">
+                <label for="dmMessage">Soft DM Message:</label>
+                <textarea id="dmMessage" placeholder="Namaste! Ye raha aapka coupon code..." required></textarea>
+            </div>
+
+            <div class="checkbox-group">
+                <input type="checkbox" id="followCheck" checked>
+                <label for="followCheck" style="margin-bottom: 0;">Check if user follows the page (Follower Check)</label>
+            </div>
+
+            <button type="submit">Save Reel Automation</button>
+        </form>
+    </div>
+
+    <script>
+        document.getElementById('reelForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            
+            const reelData = {
+                reelUrl: document.getElementById('reelUrl').value,
+                keyword: document.getElementById('keyword').value.trim().toLowerCase(),
+                couponCode: document.getElementById('couponCode').value.trim(),
+                dmMessage: document.getElementById('dmMessage').value,
+                followCheck: document.getElementById('followCheck').checked
+            };
+
+            try {
+                const response = await fetch('/api/save-reel', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(reelData)
+                });
+
+                const result = await response.json();
+                if (result.success) {
+                    alert(result.message);
+                    document.getElementById('reelForm').reset();
+                } else {
+                    alert("Kuch gadbad ho gayi!");
+                }
+            } catch (err) {
+                console.error("Error:", err);
+                alert("Server se connect nahi ho pa raha hai!");
+            }
+        });
+    </script>
+
+</body>
+</html>
