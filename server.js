@@ -1,6 +1,7 @@
 const express = require('express');
 const bodyParser = require('body-parser');
 const axios = require('axios');
+const path = require('path');
 
 let config = {};
 try {
@@ -20,6 +21,9 @@ const PAGE_ACCESS_TOKEN =
     config.pageAccessToken ||
     '';
 
+// Optional simple protection for /p (set ADMIN_KEY in Render env if you want ?key=... or header)
+const ADMIN_KEY = process.env.ADMIN_KEY || '';
+
 // Environment variable se Instagram Business Account ID lein (agar set na ho to webhook entry.id fallback ke roop mein kaam karega)
 const ENV_INSTAGRAM_ACCOUNT_ID =
     process.env.INSTAGRAM_ACCOUNT_ID ||
@@ -34,6 +38,25 @@ const KEYWORD_COUPONS = {
     'DM': 'PINKI10',
     'PRICE': 'PINKI10'
 };
+
+// Admin Panel ('./p' folder) served at /p and /p/
+const ADMIN_DIR = path.join(__dirname, 'public);
+
+function guardAdminPanel(req, res, next) {
+    if (!ADMIN_KEY) {
+        return next();
+    }
+    const providedKey = req.query.key || req.headers['x-admin-key'];
+    if (providedKey === ADMIN_KEY) {
+        return next();
+    }
+    return res.status(401).send('Unauthorized');
+}
+
+app.use('/p', guardAdminPanel, express.static(ADMIN_DIR));
+app.get('/p', guardAdminPanel, (req, res) => {
+    res.sendFile(path.join(ADMIN_DIR, 'index.html'));
+});
 
 // 1. Webhook Verification (GET Endpoint for Meta Setup)
 app.get('/webhook', (req, res) => {
