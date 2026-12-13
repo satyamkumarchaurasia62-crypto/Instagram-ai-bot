@@ -53,14 +53,14 @@ function guardAdminPanel(req, res, next) {
     return res.status(401).send('Unauthorized');
 }
 
-app.use('/public', guardAdminPanel, express.static(ADMIN_DIR));
+app.use('/p', guardAdminPanel, express.static(ADMIN_DIR));
 
-app.get('/public', guardAdminPanel, (req, res) => {
+app.get('/p', guardAdminPanel, (req, res) => {
     res.sendFile(path.join(ADMIN_DIR, 'admin.html'));
 });
 
 app.get('/', (req, res) => {
-    res.redirect('/public');
+    res.redirect('/p');
 });
 
 // 1. Webhook Verification (GET Endpoint for Meta Setup)
