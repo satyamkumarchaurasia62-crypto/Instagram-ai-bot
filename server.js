@@ -21,7 +21,7 @@ const PAGE_ACCESS_TOKEN =
     config.pageAccessToken ||
     '';
 
-// Optional simple protection for /p (set ADMIN_KEY in Render env if you want ?key=... or header)
+// Optional protection for /p (set ADMIN_KEY in Render env if you want ?key=... or header)
 const ADMIN_KEY = process.env.ADMIN_KEY || '';
 
 // Environment variable se Instagram Business Account ID lein (agar set na ho to webhook entry.id fallback ke roop mein kaam karega)
@@ -39,7 +39,7 @@ const KEYWORD_COUPONS = {
     'PRICE': 'PINKI10'
 };
 
-// Admin Panel ('./p' folder) served at /p and /p/
+// Admin Panel ('public/admin.html') served at /p and /p/
 const ADMIN_DIR = path.join(__dirname, 'public');
 
 function guardAdminPanel(req, res, next) {
@@ -55,7 +55,7 @@ function guardAdminPanel(req, res, next) {
 
 app.use('/p', guardAdminPanel, express.static(ADMIN_DIR));
 app.get('/p', guardAdminPanel, (req, res) => {
-    res.sendFile(path.join(ADMIN_DIR, 'index.html'));
+    res.sendFile(path.join(ADMIN_DIR, 'admin.html'));
 });
 
 // 1. Webhook Verification (GET Endpoint for Meta Setup)
