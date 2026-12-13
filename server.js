@@ -20,6 +20,21 @@ const PAGE_ACCESS_TOKEN =
     config.pageAccessToken ||
     '';
 
+// Environment variable se Instagram Business Account ID lein (agar set na ho to webhook entry.id fallback ke roop mein kaam karega)
+const ENV_INSTAGRAM_ACCOUNT_ID =
+    process.env.INSTAGRAM_ACCOUNT_ID ||
+    process.env.IG_BUSINESS_ID ||
+    config.instagramAccountId ||
+    '';
+
+// Keyword aur Coupon Code map (zaroorat ke hisaab se badal sakte hain)
+const KEYWORD_COUPONS = {
+    'COUPON': 'PINKI20',
+    'OFFER': 'PINKI20',
+    'DM': 'PINKI10',
+    'PRICE': 'PINKI10'
+};
+
 // 1. Webhook Verification (GET Endpoint for Meta Setup)
 app.get('/webhook', (req, res) => {
     const VERIFY_TOKEN = process.env.VERIFY_TOKEN || 'pinkibotverify123';
@@ -38,27 +53,52 @@ app.get('/webhook', (req, res) => {
     return res.sendStatus(400);
 });
 
-// Helper function: Instagram par message ya reply bhejne ke liye
-async function sendInstagramMessage(recipientId, responseMessage) {
+// Helper function: Instagram DM / Private Reply bhejne ke liye (sahi Instagram Account ID ke saath)
+async function sendInstagramMessage(senderAccountId, recipientId, responseMessage, commentId = null) {
     if (!PAGE_ACCESS_TOKEN || PAGE_ACCESS_TOKEN === 'Instagram_ai_123') {
         console.error('Missing valid PAGE_ACCESS_TOKEN / INSTAGRAM_ACCESS_TOKEN in environment or config.');
         return;
     }
 
+    const igAccountId = ENV_INSTAGRAM_ACCOUNT_ID || senderAccountId;
+    if (!igAccountId) {
+        console.error('Missing Instagram Business Account ID (set INSTAGRAM_ACCOUNT_ID in env or check webhook entry.id).');
+        return;
+    }
+
+    // Comment-to-DM ke liye recipient mein { comment_id } aur DM ke liye { id: recipientId }
+    const recipientPayload = commentId ? { comment_id: commentId } : { id: recipientId };
+
     try {
         await axios.post(
-            'https://graph.facebook.com/v19.0/me/messages',
+            `https://graph.facebook.com/v21.0/${igAccountId}/messages`,
             {
-                recipient: { id: recipientId },
+                recipient: recipientPayload,
                 message: { text: responseMessage }
             },
             {
                 params: { access_token: PAGE_ACCESS_TOKEN }
             }
         );
-        console.log(`Reply sent successfully to ${recipientId}`);
+        console.log(`DM sent successfully via IG Account ${igAccountId} to ${commentId ? `comment ${commentId}` : recipientId}`);
     } catch (error) {
-        console.error('Error sending reply:', error.response ? error.response.data : error.message);
+        console.error('Error sending DM:', error.response ? error.response.data : error.message);
+    }
+}
+
+// Helper function: Comment ke neeche public reply ("Check your DM") bhejne ke liye
+async function replyToComment(commentId, replyText) {
+    if (!PAGE_ACCESS_TOKEN || !commentId) return;
+
+    try {
+        await axios.post(
+            `https://graph.facebook.com/v21.0/${commentId}/replies`,
+            { message: replyText },
+            { params: { access_token: PAGE_ACCESS_TOKEN } }
+        );
+        console.log(`Public comment reply sent on comment ${commentId}: "${replyText}"`);
+    } catch (error) {
+        console.error('Error replying to comment:', error.response ? error.response.data : error.message);
     }
 }
 
@@ -76,6 +116,9 @@ app.post('/webhook', async (req, res) => {
     try {
         if (body && body.object === 'instagram') {
             for (const entry of (body.entry || [])) {
+                // Webhook payload mein entry.id aksar connected Instagram account ki ID hoti hai
+                const webhookAccountId = entry.id;
+
                 // --- Part A: Handle changes (Comments / Mentions / Test Tool format) ---
                 const changes = entry.changes || [];
                 for (const change of changes) {
@@ -83,12 +126,37 @@ app.post('/webhook', async (req, res) => {
 
                     if (change.field === 'comments' && change.value) {
                         console.log('New Comment Received:', JSON.stringify(change.value));
+
+                        const commentId = change.value.id;
+                        const commentText = (change.value.text || '').trim().toUpperCase();
+                        const commenterId = change.value.from ? change.value.from.id : null;
+
+                        // Apne hi bot/account ke comment ko ignore karein taaki loop na bane
+                        if (commenterId && commenterId === (ENV_INSTAGRAM_ACCOUNT_ID || webhookAccountId)) {
+                            continue;
+                        }
+
+                        // Check karein ki comment mein koi keyword match hua ya nahi
+                        const matchedKeyword = Object.keys(KEYWORD_COUPONS).find((kw) =>
+                            commentText.includes(kw)
+                        );
+
+                        if (matchedKeyword && commentId) {
+                            const couponCode = KEYWORD_COUPONS[matchedKeyword];
+
+                            // 1. Comment ke neeche "Check your DM" reply bhejein
+                            await replyToComment(commentId, 'Check your DM');
+
+                            // 2. User ko DM mein coupon code bhejein (comment_id ya user id ke zariye)
+                            const dmText = `Namaste! Aapke "${matchedKeyword}" comment ke liye aapka coupon code hai: ${couponCode} — ${STORE_NAME}`;
+                            await sendInstagramMessage(webhookAccountId, commenterId, dmText, commentId);
+                        }
                     } else if (change.field === 'messages' && change.value) {
                         console.log('New Message via changes:', JSON.stringify(change.value));
 
                         const senderId = change.value.sender ? change.value.sender.id : null;
                         if (senderId) {
-                            await sendInstagramMessage(senderId, 'Namaste! Ye Test Tool ka auto-reply hai.');
+                            await sendInstagramMessage(webhookAccountId, senderId, 'Namaste! Ye Test Tool ka auto-reply hai.');
                         }
                     }
                 }
@@ -102,7 +170,7 @@ app.post('/webhook', async (req, res) => {
                         if (senderId && messageText) {
                             console.log(`Received DM from ${senderId}: ${messageText}`);
                             const replyText = `Aapne bola: "${messageText}". Main ${STORE_NAME} ka Bot hoon, jaldi hi aapko poori details deta hoon!`;
-                            await sendInstagramMessage(senderId, replyText);
+                            await sendInstagramMessage(webhookAccountId, senderId, replyText);
                         }
                     }
                 }
