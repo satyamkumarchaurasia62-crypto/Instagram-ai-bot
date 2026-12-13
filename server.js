@@ -40,7 +40,7 @@ const KEYWORD_COUPONS = {
 };
 
 // Admin Panel ('./p' folder) served at /p and /p/
-const ADMIN_DIR = path.join(__dirname, 'public);
+const ADMIN_DIR = path.join(__dirname, 'public');
 
 function guardAdminPanel(req, res, next) {
     if (!ADMIN_KEY) {
