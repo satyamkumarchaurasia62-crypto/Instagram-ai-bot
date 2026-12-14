@@ -14,6 +14,17 @@ try {
 const app = express();
 app.use(bodyParser.json());
 
+// Static site se Render server par fetch karne ke liye CORS headers
+app.use((req, res, next) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-admin-key');
+    if (req.method === 'OPTIONS') {
+        return res.sendStatus(200);
+    }
+    return next();
+});
+
 const PORT = process.env.PORT || 10000;
 const STORE_NAME = config.storeName || process.env.STORE_NAME || 'Pinki Latest Fashions';
 const PAGE_ACCESS_TOKEN =
@@ -22,17 +33,17 @@ const PAGE_ACCESS_TOKEN =
     config.pageAccessToken ||
     '';
 
-// Optional protection for /p (set ADMIN_KEY in Render env if you want ?key=... or header)
+// Optional protection for admin routes (set ADMIN_KEY in Render env if needed)
 const ADMIN_KEY = process.env.ADMIN_KEY || '';
 
-// Environment variable se Instagram Business Account ID lein (agar set na ho to webhook entry.id fallback ke roop mein kaam karega)
+// Environment variable se Instagram Business Account ID lein
 const ENV_INSTAGRAM_ACCOUNT_ID =
     process.env.INSTAGRAM_ACCOUNT_ID ||
     process.env.IG_BUSINESS_ID ||
     config.instagramAccountId ||
     '';
 
-// Keyword aur Coupon Code map (zaroorat ke hisaab se badal sakte hain)
+// Default Keyword aur Coupon Code map
 const KEYWORD_COUPONS = {
     'COUPON': 'PINKI20',
     'OFFER': 'PINKI20',
@@ -40,13 +51,26 @@ const KEYWORD_COUPONS = {
     'PRICE': 'PINKI10'
 };
 
-// Repo mein 'Public' (ya 'public') ke andar admin.html
-const PUBLIC_DIR = fs.existsSync(path.join(__dirname, 'Public'))
-    ? path.join(__dirname, 'Public')
-    : path.join(__dirname, 'public');
-
-const ADMIN_HTML_PATH = path.join(PUBLIC_DIR, 'index.html');
+let SAVED_REELS = [];
 const REELS_DATA_PATH = path.join(__dirname, 'reels-data.json');
+
+// Startup par reels-data.json se saved records aur keywords load karein
+if (fs.existsSync(REELS_DATA_PATH)) {
+    try {
+        const raw = fs.readFileSync(REELS_DATA_PATH, 'utf8');
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+            SAVED_REELS = parsed;
+            for (const item of SAVED_REELS) {
+                if (item.keyword && item.couponCode) {
+                    KEYWORD_COUPONS[String(item.keyword).trim().toUpperCase()] = String(item.couponCode).trim();
+                }
+            }
+        }
+    } catch (err) {
+        console.warn('Could not read reels-data.json on startup:', err.message);
+    }
+}
 
 function guardAdminPanel(req, res, next) {
     if (!ADMIN_KEY) {
@@ -59,64 +83,99 @@ function guardAdminPanel(req, res, next) {
     return res.status(401).send('Unauthorized');
 }
 
-app.use('/p', guardAdminPanel, express.static(PUBLIC_DIR));
+// Admin index.html ka path dhoondhna (Public/index.html, public/index.html, ya root index.html)
+function resolveAdminHtmlPath() {
+    const candidates = [
+        path.join(__dirname, 'Public', 'index.html'),
+        path.join(__dirname, 'public', 'index.html'),
+        path.join(__dirname, 'index.html')
+    ];
+    for (const candidate of candidates) {
+        if (fs.existsSync(candidate)) {
+            return candidate;
+        }
+    }
+    return candidates[0];
+}
+
+const ADMIN_HTML_PATH = resolveAdminHtmlPath();
 
 app.get('/p', guardAdminPanel, (req, res) => {
     if (!fs.existsSync(ADMIN_HTML_PATH)) {
-        return res.status(404).send('admin.html not found');
+        return res.status(404).send('index.html not found');
     }
     return res.sendFile(ADMIN_HTML_PATH);
 });
 
-app.get('/', (req, res) => {
-    res.redirect('/p');
+app.get('/', guardAdminPanel, (req, res) => {
+    if (fs.existsSync(ADMIN_HTML_PATH)) {
+        return res.sendFile(ADMIN_HTML_PATH);
+    }
+    return res.redirect('/p');
 });
 
-// Admin Panel se Reel Automation save karne ka API endpoint
+// Static site / admin panel se Reel Automation save karne ka route
 app.post('/api/save-reel', guardAdminPanel, (req, res) => {
     try {
         const { reelUrl, keyword, couponCode, dmMessage, followCheck } = req.body || {};
         if (!reelUrl || !keyword || !couponCode || !dmMessage) {
-            return res.status(400).json({ success: false, message: 'Sabhi fields zaroori hain!' });
+            return res.status(400).json({
+                success: false,
+                message: 'Reel URL, Keyword, Coupon Code aur DM Message zaroori hain!'
+            });
         }
 
-        const normalizedKeyword = String(keyword).trim().toUpperCase();
-        const normalizedCoupon = String(couponCode).trim();
+        const upperKeyword = String(keyword).trim().toUpperCase();
+        const cleanCoupon = String(couponCode).trim();
 
-        // Runtime map update karein taaki turant kaam kare
-        KEYWORD_COUPONS[normalizedKeyword] = normalizedCoupon;
-
-        let existingReels = [];
-        if (fs.existsSync(REELS_DATA_PATH)) {
-            try {
-                const raw = fs.readFileSync(REELS_DATA_PATH, 'utf8');
-                const parsed = JSON.parse(raw);
-                existingReels = Array.isArray(parsed) ? parsed : [];
-            } catch (readErr) {
-                existingReels = [];
-            }
-        }
-
-        const entry = {
+        const record = {
             reelUrl: String(reelUrl).trim(),
             keyword: String(keyword).trim().toLowerCase(),
-            couponCode: normalizedCoupon,
+            couponCode: cleanCoupon,
             dmMessage: String(dmMessage).trim(),
             followCheck: Boolean(followCheck),
-            updatedAt: new Date().toISOString()
+            savedAt: new Date().toISOString()
         };
 
-        existingReels.push(entry);
-        fs.writeFileSync(REELS_DATA_PATH, JSON.stringify(existingReels, null, 2));
+        const existingIndex = SAVED_REELS.findIndex(
+            (item) => String(item.keyword || '').toLowerCase() === record.keyword
+        );
+
+        if (existingIndex >= 0) {
+            SAVED_REELS[existingIndex] = record;
+        } else {
+            SAVED_REELS.push(record);
+        }
+
+        KEYWORD_COUPONS[upperKeyword] = cleanCoupon;
+
+        try {
+            fs.writeFileSync(REELS_DATA_PATH, JSON.stringify(SAVED_REELS, null, 2));
+        } catch (fileErr) {
+            console.warn('File write warning:', fileErr.message);
+        }
 
         return res.json({
             success: true,
-            message: `Reel automation saved! Keyword "${normalizedKeyword}" -> ${normalizedCoupon}`
+            message: `Server mein save ho gaya: "${upperKeyword}" -> ${cleanCoupon}`,
+            data: record
         });
     } catch (err) {
-        console.error('Error saving reel automation:', err);
-        return res.status(500).json({ success: false, message: 'Server error while saving!' });
+        console.error('Error in /api/save-reel:', err);
+        return res.status(500).json({
+            success: false,
+            message: 'Server par save karte waqt error aaya!'
+        });
     }
+});
+
+// Server par save hua data dekhne ke liye route
+app.get('/api/reels', guardAdminPanel, (req, res) => {
+    res.json({
+        success: true,
+        keywords: KEYWORD_COUPONS,
+        reels: SAVED_REELS
+    });
 });
 
 // 1. Webhook Verification (GET Endpoint for Meta Setup)
@@ -137,7 +196,7 @@ app.get('/webhook', (req, res) => {
     return res.sendStatus(400);
 });
 
-// Helper function: Instagram DM / Private Reply bhejne ke liye (sahi Instagram Account ID ke saath)
+// Helper function: Instagram DM / Private Reply bhejne ke liye
 async function sendInstagramMessage(senderAccountId, recipientId, responseMessage, commentId = null) {
     if (!PAGE_ACCESS_TOKEN || PAGE_ACCESS_TOKEN === 'Instagram_ai_123') {
         console.error('Missing valid PAGE_ACCESS_TOKEN / INSTAGRAM_ACCESS_TOKEN in environment or config.');
@@ -150,7 +209,6 @@ async function sendInstagramMessage(senderAccountId, recipientId, responseMessag
         return;
     }
 
-    // Comment-to-DM ke liye recipient mein { comment_id } aur DM ke liye { id: recipientId }
     const recipientPayload = commentId ? { comment_id: commentId } : { id: recipientId };
 
     try {
@@ -170,7 +228,7 @@ async function sendInstagramMessage(senderAccountId, recipientId, responseMessag
     }
 }
 
-// Helper function: Comment ke neeche public reply ("Check your DM") bhejne ke liye
+// Helper function: Comment ke neeche public reply bhejne ke liye
 async function replyToComment(commentId, replyText) {
     if (!PAGE_ACCESS_TOKEN || !commentId) return;
 
@@ -200,10 +258,9 @@ app.post('/webhook', async (req, res) => {
     try {
         if (body && body.object === 'instagram') {
             for (const entry of (body.entry || [])) {
-                // Webhook payload mein entry.id aksar connected Instagram account ki ID hoti hai
                 const webhookAccountId = entry.id;
 
-                // --- Part A: Handle changes (Comments / Mentions / Test Tool format) ---
+                // --- Part A: Handle changes (Comments / Messages via changes) ---
                 const changes = entry.changes || [];
                 for (const change of changes) {
                     console.log(`Detected change field: ${change.field}`);
@@ -215,24 +272,28 @@ app.post('/webhook', async (req, res) => {
                         const commentText = (change.value.text || '').trim().toUpperCase();
                         const commenterId = change.value.from ? change.value.from.id : null;
 
-                        // Apne hi bot/account ke comment ko ignore karein taaki loop na bane
                         if (commenterId && commenterId === (ENV_INSTAGRAM_ACCOUNT_ID || webhookAccountId)) {
                             continue;
                         }
 
-                        // Check karein ki comment mein koi keyword match hua ya nahi
                         const matchedKeyword = Object.keys(KEYWORD_COUPONS).find((kw) =>
                             commentText.includes(kw)
                         );
 
                         if (matchedKeyword && commentId) {
-                            const couponCode = KEYWORD_COUPONS[matchedKeyword];
+                            const matchedRecord = SAVED_REELS.find(
+                                (item) => String(item.keyword || '').trim().toUpperCase() === matchedKeyword
+                            );
+                            const couponCode =
+                                (matchedRecord && matchedRecord.couponCode) || KEYWORD_COUPONS[matchedKeyword];
 
-                            // 1. Comment ke neeche "Check your DM" reply bhejein
                             await replyToComment(commentId, 'Check your DM');
 
-                            // 2. User ko DM mein coupon code bhejein (comment_id ya user id ke zariye)
-                            const dmText = `Namaste! Aapke "${matchedKeyword}" comment ke liye aapka coupon code hai: ${couponCode} — ${STORE_NAME}`;
+                            const dmText =
+                                (matchedRecord && matchedRecord.dmMessage)
+                                    ? `${matchedRecord.dmMessage} (Coupon: ${couponCode})`
+                                    : `Namaste! Aapke "${matchedKeyword}" comment ke liye aapka coupon code hai: ${couponCode} — ${STORE_NAME}`;
+
                             await sendInstagramMessage(webhookAccountId, commenterId, dmText, commentId);
                         }
                     } else if (change.field === 'messages' && change.value) {
