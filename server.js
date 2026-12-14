@@ -2,6 +2,7 @@ const express = require('express');
 const bodyParser = require('body-parser');
 const axios = require('axios');
 const path = require('path');
+const fs = require('fs');
 
 let config = {};
 try {
@@ -39,8 +40,13 @@ const KEYWORD_COUPONS = {
     'PRICE': 'PINKI10'
 };
 
-// Admin Panel ('public/admin.html') served at /p and /p/
-const ADMIN_DIR = path.join(__dirname, 'public');
+// Repo mein 'Public' (ya 'public') ke andar admin.html
+const PUBLIC_DIR = fs.existsSync(path.join(__dirname, 'Public'))
+    ? path.join(__dirname, 'Public')
+    : path.join(__dirname, 'public');
+
+const ADMIN_HTML_PATH = path.join(PUBLIC_DIR, 'index.html');
+const REELS_DATA_PATH = path.join(__dirname, 'reels-data.json');
 
 function guardAdminPanel(req, res, next) {
     if (!ADMIN_KEY) {
@@ -53,14 +59,64 @@ function guardAdminPanel(req, res, next) {
     return res.status(401).send('Unauthorized');
 }
 
-app.use('/p', guardAdminPanel, express.static(ADMIN_DIR));
+app.use('/p', guardAdminPanel, express.static(PUBLIC_DIR));
 
 app.get('/p', guardAdminPanel, (req, res) => {
-    res.sendFile(path.join(ADMIN_DIR, 'admin.html'));
+    if (!fs.existsSync(ADMIN_HTML_PATH)) {
+        return res.status(404).send('admin.html not found');
+    }
+    return res.sendFile(ADMIN_HTML_PATH);
 });
 
 app.get('/', (req, res) => {
     res.redirect('/p');
+});
+
+// Admin Panel se Reel Automation save karne ka API endpoint
+app.post('/api/save-reel', guardAdminPanel, (req, res) => {
+    try {
+        const { reelUrl, keyword, couponCode, dmMessage, followCheck } = req.body || {};
+        if (!reelUrl || !keyword || !couponCode || !dmMessage) {
+            return res.status(400).json({ success: false, message: 'Sabhi fields zaroori hain!' });
+        }
+
+        const normalizedKeyword = String(keyword).trim().toUpperCase();
+        const normalizedCoupon = String(couponCode).trim();
+
+        // Runtime map update karein taaki turant kaam kare
+        KEYWORD_COUPONS[normalizedKeyword] = normalizedCoupon;
+
+        let existingReels = [];
+        if (fs.existsSync(REELS_DATA_PATH)) {
+            try {
+                const raw = fs.readFileSync(REELS_DATA_PATH, 'utf8');
+                const parsed = JSON.parse(raw);
+                existingReels = Array.isArray(parsed) ? parsed : [];
+            } catch (readErr) {
+                existingReels = [];
+            }
+        }
+
+        const entry = {
+            reelUrl: String(reelUrl).trim(),
+            keyword: String(keyword).trim().toLowerCase(),
+            couponCode: normalizedCoupon,
+            dmMessage: String(dmMessage).trim(),
+            followCheck: Boolean(followCheck),
+            updatedAt: new Date().toISOString()
+        };
+
+        existingReels.push(entry);
+        fs.writeFileSync(REELS_DATA_PATH, JSON.stringify(existingReels, null, 2));
+
+        return res.json({
+            success: true,
+            message: `Reel automation saved! Keyword "${normalizedKeyword}" -> ${normalizedCoupon}`
+        });
+    } catch (err) {
+        console.error('Error saving reel automation:', err);
+        return res.status(500).json({ success: false, message: 'Server error while saving!' });
+    }
 });
 
 // 1. Webhook Verification (GET Endpoint for Meta Setup)
