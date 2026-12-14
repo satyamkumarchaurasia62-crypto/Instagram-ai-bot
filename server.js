@@ -14,7 +14,7 @@ try {
 const app = express();
 app.use(bodyParser.json());
 
-// Static site se Render server par fetch karne ke liye CORS headers
+// Cross-origin requests ke liye CORS headers
 app.use((req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -33,17 +33,21 @@ const PAGE_ACCESS_TOKEN =
     config.pageAccessToken ||
     '';
 
-// Optional protection for admin routes (set ADMIN_KEY in Render env if needed)
 const ADMIN_KEY = process.env.ADMIN_KEY || '';
 
-// Environment variable se Instagram Business Account ID lein
+// GitHub repo aur token (Render Environment se aayega)
+const GITHUB_TOKEN = process.env.GITHUB_TOKEN || '';
+const GITHUB_REPO = process.env.GITHUB_REPO || 'satyamkumarchaurasia62-crypto/Instagram-ai-bot';
+const GITHUB_BRANCH = process.env.GITHUB_BRANCH || 'main';
+const GITHUB_REELS_PATH = process.env.GITHUB_REELS_PATH || 'reels-data.json';
+const GITHUB_USERS_PATH = process.env.GITHUB_USERS_PATH || 'users-history.json';
+
 const ENV_INSTAGRAM_ACCOUNT_ID =
     process.env.INSTAGRAM_ACCOUNT_ID ||
     process.env.IG_BUSINESS_ID ||
     config.instagramAccountId ||
     '';
 
-// Default Keyword aur Coupon Code map
 const KEYWORD_COUPONS = {
     'COUPON': 'PINKI20',
     'OFFER': 'PINKI20',
@@ -52,23 +56,192 @@ const KEYWORD_COUPONS = {
 };
 
 let SAVED_REELS = [];
-const REELS_DATA_PATH = path.join(__dirname, 'reels-data.json');
+let USER_COMMENTS = [];
 
-// Startup par reels-data.json se saved records aur keywords load karein
-if (fs.existsSync(REELS_DATA_PATH)) {
-    try {
-        const raw = fs.readFileSync(REELS_DATA_PATH, 'utf8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-            SAVED_REELS = parsed;
-            for (const item of SAVED_REELS) {
-                if (item.keyword && item.couponCode) {
-                    KEYWORD_COUPONS[String(item.keyword).trim().toUpperCase()] = String(item.couponCode).trim();
-                }
-            }
+const REELS_DATA_PATH = path.join(__dirname, 'reels-data.json');
+const USERS_HISTORY_PATH = path.join(__dirname, 'users-history.json');
+
+function applyReelsToMemory(reelsList) {
+    SAVED_REELS = Array.isArray(reelsList) ? reelsList : [];
+    for (const item of SAVED_REELS) {
+        if (item && item.keyword && item.couponCode) {
+            KEYWORD_COUPONS[String(item.keyword).trim().toUpperCase()] = String(item.couponCode).trim();
         }
+    }
+}
+
+function getGitHubHeaders() {
+    return {
+        Authorization: `Bearer ${GITHUB_TOKEN}`,
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28'
+    };
+}
+
+function normalizeRepoPath(filePath) {
+    return String(filePath || '').trim().replace(/^\/+/, '');
+}
+
+// GitHub file se JSON array padhna
+async function readJsonFromGitHub(filePathInRepo) {
+    const cleanPath = normalizeRepoPath(filePathInRepo);
+    if (!GITHUB_TOKEN || !GITHUB_REPO || !cleanPath) {
+        return { ok: false, data: null, reason: 'GITHUB_TOKEN, GITHUB_REPO or path missing' };
+    }
+
+    const apiUrl = `https://api.github.com/repos/${GITHUB_REPO}/contents/${cleanPath}`;
+    try {
+        const res = await axios.get(apiUrl, {
+            params: { ref: GITHUB_BRANCH, t: Date.now() },
+            headers: getGitHubHeaders()
+        });
+
+        const base64Content = (res.data && res.data.content) ? res.data.content.replace(/\n/g, '') : '';
+        if (!base64Content) {
+            return { ok: true, data: [] };
+        }
+
+        const decodedText = Buffer.from(base64Content, 'base64').toString('utf8');
+        const parsed = JSON.parse(decodedText);
+        return { ok: true, data: parsed };
     } catch (err) {
-        console.warn('Could not read reels-data.json on startup:', err.message);
+        if (err.response && err.response.status === 404) {
+            return { ok: true, data: [] };
+        }
+        return {
+            ok: false,
+            data: null,
+            reason: err.response ? JSON.stringify(err.response.data) : err.message
+        };
+    }
+}
+
+// GitHub ki kisi bhi file mein data write/update karna
+async function saveJsonToGitHub(filePathInRepo, dataObject, commitMessage) {
+    const cleanPath = normalizeRepoPath(filePathInRepo);
+    if (!GITHUB_TOKEN || !GITHUB_REPO || !cleanPath) {
+        return { saved: false, reason: 'GITHUB_TOKEN, GITHUB_REPO or path missing' };
+    }
+
+    const apiUrl = `https://api.github.com/repos/${GITHUB_REPO}/contents/${cleanPath}`;
+    const headers = getGitHubHeaders();
+
+    let existingSha = null;
+    try {
+        const getRes = await axios.get(apiUrl, {
+            params: { ref: GITHUB_BRANCH, t: Date.now() },
+            headers
+        });
+        existingSha = getRes.data && getRes.data.sha ? getRes.data.sha : null;
+    } catch (getErr) {
+        if (!getErr.response || getErr.response.status !== 404) {
+            throw getErr;
+        }
+    }
+
+    const contentBase64 = Buffer.from(JSON.stringify(dataObject, null, 2), 'utf8').toString('base64');
+
+    const putPayload = {
+        message: commitMessage,
+        content: contentBase64,
+        branch: GITHUB_BRANCH,
+        ...(existingSha ? { sha: existingSha } : {})
+    };
+
+    const putRes = await axios.put(apiUrl, putPayload, { headers });
+    return {
+        saved: true,
+        filePath: cleanPath,
+        commitSha: putRes.data && putRes.data.commit ? putRes.data.commit.sha : null
+    };
+}
+
+// Kisi specific file se array uthana (pehle GitHub, phir local fallback)
+async function loadArrayFromTargetFile(targetFile, fallbackArray = []) {
+    const cleanFile = normalizeRepoPath(targetFile || GITHUB_REELS_PATH);
+    const ghRes = await readJsonFromGitHub(cleanFile);
+    if (ghRes.ok && Array.isArray(ghRes.data)) {
+        return ghRes.data;
+    }
+
+    const localPath = path.join(__dirname, cleanFile);
+    if (fs.existsSync(localPath)) {
+        try {
+            const raw = fs.readFileSync(localPath, 'utf8');
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) return parsed;
+        } catch (e) {
+            console.warn(`Local read warning (${cleanFile}):`, e.message);
+        }
+    }
+
+    return Array.isArray(fallbackArray) ? [...fallbackArray] : [];
+}
+
+// Kisi specific file mein seedha GitHub (aur local) mein write karna
+async function writeArrayToTargetFile(targetFile, dataArray, commitMessage) {
+    const cleanFile = normalizeRepoPath(targetFile || GITHUB_REELS_PATH);
+    const localPath = path.join(__dirname, cleanFile);
+
+    try {
+        fs.mkdirSync(path.dirname(localPath), { recursive: true });
+        fs.writeFileSync(localPath, JSON.stringify(dataArray, null, 2));
+    } catch (localErr) {
+        console.warn(`Local write warning (${cleanFile}):`, localErr.message);
+    }
+
+    return await saveJsonToGitHub(cleanFile, dataArray, commitMessage);
+}
+
+async function syncFromGitHub() {
+    const reelsData = await loadArrayFromTargetFile(GITHUB_REELS_PATH, []);
+    applyReelsToMemory(reelsData);
+    try {
+        fs.writeFileSync(REELS_DATA_PATH, JSON.stringify(SAVED_REELS, null, 2));
+    } catch (e) {
+        console.warn('Local reels file write warning:', e.message);
+    }
+
+    const usersData = await loadArrayFromTargetFile(GITHUB_USERS_PATH, []);
+    USER_COMMENTS = usersData;
+    try {
+        fs.writeFileSync(USERS_HISTORY_PATH, JSON.stringify(USER_COMMENTS, null, 2));
+    } catch (e) {
+        console.warn('Local users file write warning:', e.message);
+    }
+
+    return {
+        reelsLoaded: SAVED_REELS.length,
+        usersLoaded: USER_COMMENTS.length
+    };
+}
+
+// Comments ka data GitHub ki users file mein save karna
+async function recordUserComment(logEntry) {
+    const usersTargetFile = normalizeRepoPath(logEntry.targetFile || GITHUB_USERS_PATH);
+    const latestUsers = await loadArrayFromTargetFile(usersTargetFile, USER_COMMENTS);
+
+    const cleanEntry = { ...logEntry };
+    delete cleanEntry.targetFile;
+
+    latestUsers.push(cleanEntry);
+    USER_COMMENTS = latestUsers;
+
+    try {
+        fs.writeFileSync(USERS_HISTORY_PATH, JSON.stringify(USER_COMMENTS, null, 2));
+    } catch (err) {
+        console.warn('Local users-history.json write warning:', err.message);
+    }
+
+    try {
+        return await writeArrayToTargetFile(
+            usersTargetFile,
+            USER_COMMENTS,
+            `Save comment data for ${cleanEntry.commenterId || cleanEntry.commentId || 'user'}`
+        );
+    } catch (ghErr) {
+        console.error('GitHub comment save error:', ghErr.response ? ghErr.response.data : ghErr.message);
+        return { saved: false, reason: ghErr.response ? ghErr.response.data : ghErr.message };
     }
 }
 
@@ -83,7 +256,6 @@ function guardAdminPanel(req, res, next) {
     return res.status(401).send('Unauthorized');
 }
 
-// Admin index.html ka path dhoondhna (Public/index.html, public/index.html, ya root index.html)
 function resolveAdminHtmlPath() {
     const candidates = [
         path.join(__dirname, 'Public', 'index.html'),
@@ -114,50 +286,105 @@ app.get('/', guardAdminPanel, (req, res) => {
     return res.redirect('/p');
 });
 
-// Static site / admin panel se Reel Automation save karne ka route
-app.post('/api/save-reel', guardAdminPanel, (req, res) => {
+// Admin index.html se aayi fields ko specified GitHub file mein save karne ka route
+app.post('/api/save-reel', guardAdminPanel, async (req, res) => {
     try {
-        const { reelUrl, keyword, couponCode, dmMessage, followCheck } = req.body || {};
-        if (!reelUrl || !keyword || !couponCode || !dmMessage) {
+        const body = req.body || {};
+        const targetFile = normalizeRepoPath(
+            body.targetFile || body.filePath || body.file || GITHUB_REELS_PATH
+        );
+
+        const incomingFields = {};
+        if (body.reelUrl !== undefined) incomingFields.reelUrl = String(body.reelUrl).trim();
+        if (body.keyword !== undefined) incomingFields.keyword = String(body.keyword).trim().toLowerCase();
+        if (body.couponCode !== undefined) incomingFields.couponCode = String(body.couponCode).trim();
+        if (body.dmMessage !== undefined) incomingFields.dmMessage = String(body.dmMessage).trim();
+        if (body.followCheck !== undefined) incomingFields.followCheck = Boolean(body.followCheck);
+
+        const reservedKeys = new Set([
+            'targetFile',
+            'filePath',
+            'file',
+            'reelUrl',
+            'keyword',
+            'couponCode',
+            'dmMessage',
+            'followCheck'
+        ]);
+        for (const [k, v] of Object.entries(body)) {
+            if (!reservedKeys.has(k) && v !== undefined) {
+                incomingFields[k] = v;
+            }
+        }
+
+        const hasKeyword = Boolean(incomingFields.keyword);
+        const hasCoupon = Boolean(incomingFields.couponCode);
+
+        if (!hasKeyword && !hasCoupon && Object.keys(incomingFields).length === 0) {
             return res.status(400).json({
                 success: false,
-                message: 'Reel URL, Keyword, Coupon Code aur DM Message zaroori hain!'
+                message: 'Kam se kam ek valid field bhejein!'
             });
         }
 
-        const upperKeyword = String(keyword).trim().toUpperCase();
-        const cleanCoupon = String(couponCode).trim();
-
-        const record = {
-            reelUrl: String(reelUrl).trim(),
-            keyword: String(keyword).trim().toLowerCase(),
-            couponCode: cleanCoupon,
-            dmMessage: String(dmMessage).trim(),
-            followCheck: Boolean(followCheck),
-            savedAt: new Date().toISOString()
-        };
-
-        const existingIndex = SAVED_REELS.findIndex(
-            (item) => String(item.keyword || '').toLowerCase() === record.keyword
+        const currentList = await loadArrayFromTargetFile(
+            targetFile,
+            targetFile === normalizeRepoPath(GITHUB_USERS_PATH) ? USER_COMMENTS : SAVED_REELS
         );
 
+        const existingIndex = hasKeyword
+            ? currentList.findIndex(
+                (item) => String(item.keyword || '').trim().toLowerCase() === incomingFields.keyword
+            )
+            : -1;
+
+        const record = existingIndex >= 0
+            ? {
+                ...currentList[existingIndex],
+                ...incomingFields,
+                updatedAt: new Date().toISOString()
+            }
+            : {
+                ...incomingFields,
+                updatedAt: new Date().toISOString()
+            };
+
         if (existingIndex >= 0) {
-            SAVED_REELS[existingIndex] = record;
+            currentList[existingIndex] = record;
         } else {
-            SAVED_REELS.push(record);
+            currentList.push(record);
         }
 
-        KEYWORD_COUPONS[upperKeyword] = cleanCoupon;
+        if (targetFile === normalizeRepoPath(GITHUB_REELS_PATH)) {
+            applyReelsToMemory(currentList);
+            if (hasKeyword && hasCoupon) {
+                KEYWORD_COUPONS[incomingFields.keyword.toUpperCase()] = incomingFields.couponCode;
+            }
+        } else if (targetFile === normalizeRepoPath(GITHUB_USERS_PATH)) {
+            USER_COMMENTS = currentList;
+        }
 
+        let githubStatus = { saved: false, reason: 'Not attempted' };
         try {
-            fs.writeFileSync(REELS_DATA_PATH, JSON.stringify(SAVED_REELS, null, 2));
-        } catch (fileErr) {
-            console.warn('File write warning:', fileErr.message);
+            githubStatus = await writeArrayToTargetFile(
+                targetFile,
+                currentList,
+                `Save to ${targetFile} (${incomingFields.keyword || 'record'})`
+            );
+        } catch (ghErr) {
+            console.error('GitHub save error:', ghErr.response ? ghErr.response.data : ghErr.message);
+            githubStatus = {
+                saved: false,
+                reason: ghErr.response ? ghErr.response.data : ghErr.message
+            };
         }
 
         return res.json({
             success: true,
-            message: `Server mein save ho gaya: "${upperKeyword}" -> ${cleanCoupon}`,
+            targetFile,
+            savedFields: Object.keys(incomingFields),
+            message: `GitHub file "${targetFile}" mein save ho gaya!`,
+            github: githubStatus,
             data: record
         });
     } catch (err) {
@@ -169,13 +396,29 @@ app.post('/api/save-reel', guardAdminPanel, (req, res) => {
     }
 });
 
-// Server par save hua data dekhne ke liye route
 app.get('/api/reels', guardAdminPanel, (req, res) => {
     res.json({
         success: true,
         keywords: KEYWORD_COUPONS,
         reels: SAVED_REELS
     });
+});
+
+app.get('/api/user-comments', guardAdminPanel, (req, res) => {
+    res.json({
+        success: true,
+        total: USER_COMMENTS.length,
+        users: USER_COMMENTS
+    });
+});
+
+app.get('/api/sync-github', guardAdminPanel, async (req, res) => {
+    try {
+        const result = await syncFromGitHub();
+        return res.json({ success: true, ...result, keywords: KEYWORD_COUPONS, reels: SAVED_REELS });
+    } catch (err) {
+        return res.status(500).json({ success: false, message: err.message });
+    }
 });
 
 // 1. Webhook Verification (GET Endpoint for Meta Setup)
@@ -196,7 +439,6 @@ app.get('/webhook', (req, res) => {
     return res.sendStatus(400);
 });
 
-// Helper function: Instagram DM / Private Reply bhejne ke liye
 async function sendInstagramMessage(senderAccountId, recipientId, responseMessage, commentId = null) {
     if (!PAGE_ACCESS_TOKEN || PAGE_ACCESS_TOKEN === 'Instagram_ai_123') {
         console.error('Missing valid PAGE_ACCESS_TOKEN / INSTAGRAM_ACCESS_TOKEN in environment or config.');
@@ -228,7 +470,6 @@ async function sendInstagramMessage(senderAccountId, recipientId, responseMessag
     }
 }
 
-// Helper function: Comment ke neeche public reply bhejne ke liye
 async function replyToComment(commentId, replyText) {
     if (!PAGE_ACCESS_TOKEN || !commentId) return;
 
@@ -260,7 +501,6 @@ app.post('/webhook', async (req, res) => {
             for (const entry of (body.entry || [])) {
                 const webhookAccountId = entry.id;
 
-                // --- Part A: Handle changes (Comments / Messages via changes) ---
                 const changes = entry.changes || [];
                 for (const change of changes) {
                     console.log(`Detected change field: ${change.field}`);
@@ -284,17 +524,32 @@ app.post('/webhook', async (req, res) => {
                             const matchedRecord = SAVED_REELS.find(
                                 (item) => String(item.keyword || '').trim().toUpperCase() === matchedKeyword
                             );
+
                             const couponCode =
                                 (matchedRecord && matchedRecord.couponCode) || KEYWORD_COUPONS[matchedKeyword];
+                            const softMessage =
+                                (matchedRecord && matchedRecord.dmMessage) ||
+                                `Namaste! Aapke "${matchedKeyword}" comment ke liye aapka coupon code hai: ${couponCode}`;
+                            const reelUrl = (matchedRecord && matchedRecord.reelUrl) || '';
+                            const followCheck = Boolean(matchedRecord && matchedRecord.followCheck);
 
                             await replyToComment(commentId, 'Check your DM');
 
-                            const dmText =
-                                (matchedRecord && matchedRecord.dmMessage)
-                                    ? `${matchedRecord.dmMessage} (Coupon: ${couponCode})`
-                                    : `Namaste! Aapke "${matchedKeyword}" comment ke liye aapka coupon code hai: ${couponCode} — ${STORE_NAME}`;
+                            const dmText = `${softMessage} — Coupon: ${couponCode} (${STORE_NAME})`;
 
                             await sendInstagramMessage(webhookAccountId, commenterId, dmText, commentId);
+
+                            await recordUserComment({
+                                commenterId: commenterId || null,
+                                commentId,
+                                commentText,
+                                matchedKeyword,
+                                couponCode,
+                                reelUrl,
+                                dmMessage: softMessage,
+                                followCheck,
+                                repliedAt: new Date().toISOString()
+                            });
                         }
                     } else if (change.field === 'messages' && change.value) {
                         console.log('New Message via changes:', JSON.stringify(change.value));
@@ -306,7 +561,6 @@ app.post('/webhook', async (req, res) => {
                     }
                 }
 
-                // --- Part B: Handle messaging (Classic DM format from Real Users) ---
                 const messaging = entry.messaging || [];
                 for (const event of messaging) {
                     if (event.message && event.message.text && !event.message.is_echo) {
@@ -330,6 +584,12 @@ app.post('/webhook', async (req, res) => {
     }
 });
 
-app.listen(PORT, () => {
+app.listen(PORT, async () => {
     console.log(`Pinki Bot Server is running on port ${PORT}`);
+    try {
+        const syncRes = await syncFromGitHub();
+        console.log('Startup GitHub sync:', JSON.stringify(syncRes));
+    } catch (e) {
+        console.warn('Startup GitHub sync failed:', e.message);
+    }
 });
