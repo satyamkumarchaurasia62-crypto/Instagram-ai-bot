@@ -622,9 +622,10 @@ app.post('/webhook', async (req, res) => {
                         if (senderId && messageText) {
                             console.log(`Received DM from ${senderId}: ${messageText}`);
                             const faqAnswer = findFaqAnswer(messageText);
+                            console.log('FAQ Match Result:', { messageText, matched: Boolean(faqAnswer) });
                             const replyText = faqAnswer
                                 ? faqAnswer
-                                : `Aapne bola: "${messageText}". Main ${STORE_NAME} ka Bot hoon, jaldi hi aapko poori details deta hoon!`;
+                                : `Welcome to ${STORE_NAME}! Aap order, delivery, COD/UPI, ya return ke baare mein pooch sakte hain.`;
                             await sendInstagramMessage(webhookAccountId, senderId, replyText);
                         }
                     }
