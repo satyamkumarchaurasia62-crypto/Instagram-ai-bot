@@ -26,33 +26,55 @@ app.use((req, res, next) => {
 });
 
 const PORT = process.env.PORT || 10000;
-const STORE_NAME = config.storeName || process.env.STORE_NAME || 'Pinki Latest Fashions';
-const PAGE_ACCESS_TOKEN =
+const STORE_NAME = (config.storeName || process.env.STORE_NAME || 'Pinki Latest Fashions').trim();
+const PAGE_ACCESS_TOKEN = (
     process.env.INSTAGRAM_ACCESS_TOKEN ||
     process.env.PAGE_ACCESS_TOKEN ||
     config.pageAccessToken ||
-    '';
+    ''
+).trim();
 
-const ADMIN_KEY = process.env.ADMIN_KEY || '';
+const ADMIN_KEY = (process.env.ADMIN_KEY || '').trim();
 
-// Grok AI settings (Render Environment se set karein)
-const GROK_API_KEY = process.env.GROK_API_KEY || config.grokApiKey || '';
-const GROK_API_URL = process.env.GROK_API_URL || config.grokApiUrl || '';
-const GROK_MODEL = process.env.GROK_MODEL || config.grokModel || '';
+// Groq / Grok AI settings (Dono GROQ_ aur GROK_ env names support honge)
+const GROK_API_KEY = (
+    process.env.GROQ_API_KEY ||
+    process.env.GROK_API_KEY ||
+    config.groqApiKey ||
+    config.grokApiKey ||
+    ''
+).trim();
+
+const GROK_API_URL = (
+    process.env.GROQ_API_URL ||
+    process.env.GROK_API_URL ||
+    config.groqApiUrl ||
+    config.grokApiUrl ||
+    'https://api.groq.com/openai/v1/chat/completions'
+).trim();
+
+const GROK_MODEL = (
+    process.env.GROQ_MODEL ||
+    process.env.GROK_MODEL ||
+    config.groqModel ||
+    config.grokModel ||
+    'llama-3.3-70b-versatile'
+).trim();
 
 // GitHub repo aur token (Render Environment se aayega)
-const GITHUB_TOKEN = process.env.GITHUB_TOKEN || '';
-const GITHUB_REPO = process.env.GITHUB_REPO || 'satyamkumarchaurasia62-crypto/Instagram-ai-bot';
-const GITHUB_BRANCH = process.env.GITHUB_BRANCH || 'main';
-const GITHUB_REELS_PATH = process.env.GITHUB_REELS_PATH || 'reels-data.json';
-const GITHUB_USERS_PATH = process.env.GITHUB_USERS_PATH || 'users-history.json';
-const GITHUB_FAQ_PATH = process.env.GITHUB_FAQ_PATH || 'faq.json';
+const GITHUB_TOKEN = (process.env.GITHUB_TOKEN || '').trim();
+const GITHUB_REPO = (process.env.GITHUB_REPO || 'satyamkumarchaurasia62-crypto/Instagram-ai-bot').trim();
+const GITHUB_BRANCH = (process.env.GITHUB_BRANCH || 'main').trim();
+const GITHUB_REELS_PATH = (process.env.GITHUB_REELS_PATH || 'reels-data.json').trim();
+const GITHUB_USERS_PATH = (process.env.GITHUB_USERS_PATH || 'users-history.json').trim();
+const GITHUB_FAQ_PATH = (process.env.GITHUB_FAQ_PATH || 'faq.json').trim();
 
-const ENV_INSTAGRAM_ACCOUNT_ID =
+const ENV_INSTAGRAM_ACCOUNT_ID = (
     process.env.INSTAGRAM_ACCOUNT_ID ||
     process.env.IG_BUSINESS_ID ||
     config.instagramAccountId ||
-    '';
+    ''
+).trim();
 
 const KEYWORD_COUPONS = {
     'COUPON': 'PINKI20',
@@ -287,10 +309,19 @@ function appendToSession(senderId, role, content) {
     USER_SESSIONS.set(senderId, session);
 }
 
-// Groq / AI se smart reply lene ka function (FAQ context + session history ke saath)
+// Groq / AI se smart reply lene ka function (Detailed error checking ke saath)
 async function askGrokAi(userText, historyMessages = [], isNewChat = false) {
-    if (!GROK_API_KEY || !GROK_API_URL || !GROK_MODEL) {
-        return null;
+    if (!GROK_API_KEY) {
+        console.error('[GROQ CONFIG ERROR] API Key missing hai! Render mein GROQ_API_KEY ya GROK_API_KEY set karein.');
+        return { ok: false, text: null, error: 'API_KEY_MISSING' };
+    }
+    if (!GROK_API_URL) {
+        console.error('[GROQ CONFIG ERROR] API URL missing hai!');
+        return { ok: false, text: null, error: 'API_URL_MISSING' };
+    }
+    if (!GROK_MODEL) {
+        console.error('[GROQ CONFIG ERROR] Model name missing hai!');
+        return { ok: false, text: null, error: 'MODEL_MISSING' };
     }
 
     const faqContext = Array.isArray(FAQ_DATA) && FAQ_DATA.length > 0
@@ -321,6 +352,7 @@ async function askGrokAi(userText, historyMessages = [], isNewChat = false) {
     ];
 
     try {
+        console.log(`[GROQ REQUEST] URL: ${GROK_API_URL} | Model: ${GROK_MODEL} | History: ${safeHistory.length}`);
         const response = await axios.post(
             GROK_API_URL,
             {
@@ -346,10 +378,17 @@ async function askGrokAi(userText, historyMessages = [], isNewChat = false) {
             response.data.choices[0].message &&
             response.data.choices[0].message.content;
 
-        return aiText ? String(aiText).trim() : null;
+        if (!aiText) {
+            console.error('[GROQ EMPTY RESPONSE]', JSON.stringify(response.data));
+            return { ok: false, text: null, error: 'EMPTY_RESPONSE', raw: response.data };
+        }
+
+        return { ok: true, text: String(aiText).trim(), error: null };
     } catch (err) {
-        console.error('Grok AI error:', err.response ? err.response.data : err.message);
-        return null;
+        const status = err.response ? err.response.status : 'NO_RESPONSE';
+        const errData = err.response ? err.response.data : err.message;
+        console.error(`[GROQ API ERROR] Status: ${status} | Details:`, JSON.stringify(errData));
+        return { ok: false, text: null, error: { status, details: errData } };
     }
 }
 
@@ -358,17 +397,17 @@ async function getSmartReply(userText, senderId = null) {
     const isNewChat = isFreshGreeting(cleanText);
     const historyBeforeTurn = senderId ? [...getActiveSessionMessages(senderId, cleanText)] : [];
 
-    const aiAnswer = await askGrokAi(cleanText, historyBeforeTurn, isNewChat);
-    if (aiAnswer) {
+    const aiResult = await askGrokAi(cleanText, historyBeforeTurn, isNewChat);
+    if (aiResult.ok && aiResult.text) {
         console.log('Reply Source: GROK_AI');
         if (senderId) {
             appendToSession(senderId, 'user', cleanText);
-            appendToSession(senderId, 'assistant', aiAnswer);
+            appendToSession(senderId, 'assistant', aiResult.text);
         }
-        return aiAnswer;
+        return aiResult.text;
     }
 
-    console.log('Reply Source: SAFE_FALLBACK');
+    console.log('Reply Source: SAFE_FALLBACK | Reason:', JSON.stringify(aiResult.error));
     return SMALL_FALLBACK_TEXT;
 }
 
@@ -440,6 +479,23 @@ app.get('/', guardAdminPanel, (req, res) => {
         return res.sendFile(ADMIN_HTML_PATH);
     }
     return res.redirect('/p');
+});
+
+// Groq API ko browser se seedha test karne ka route
+app.get('/api/test-groq', guardAdminPanel, async (req, res) => {
+    const testMsg = String(req.query.msg || 'Hi, mujhe order ke baare mein janna hai');
+    const result = await askGrokAi(testMsg, [], true);
+    return res.json({
+        ok: result.ok,
+        configCheck: {
+            hasApiKey: Boolean(GROK_API_KEY),
+            keyPrefix: GROK_API_KEY ? `${GROK_API_KEY.slice(0, 4)}...` : 'MISSING',
+            apiUrl: GROK_API_URL,
+            model: GROK_MODEL
+        },
+        reply: result.text,
+        error: result.error
+    });
 });
 
 // Admin index.html se aayi fields ko specified GitHub file mein save karne ka route
@@ -752,6 +808,12 @@ app.post('/webhook', async (req, res) => {
 
 app.listen(PORT, async () => {
     console.log(`Pinki Bot Server is running on port ${PORT}`);
+    console.log('[GROQ ENV CHECK]', {
+        hasApiKey: Boolean(GROK_API_KEY),
+        keyPrefix: GROK_API_KEY ? `${GROK_API_KEY.slice(0, 4)}...` : 'MISSING',
+        apiUrl: GROK_API_URL,
+        model: GROK_MODEL
+    });
     try {
         const syncRes = await syncFromGitHub();
         console.log('Startup GitHub sync:', JSON.stringify(syncRes));
