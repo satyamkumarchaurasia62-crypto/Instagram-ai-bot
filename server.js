@@ -35,6 +35,11 @@ const PAGE_ACCESS_TOKEN =
 
 const ADMIN_KEY = process.env.ADMIN_KEY || '';
 
+// Grok AI settings (Render Environment se set karein)
+const GROK_API_KEY = process.env.GROK_API_KEY || config.grokApiKey || '';
+const GROK_API_URL = process.env.GROK_API_URL || config.grokApiUrl || '';
+const GROK_MODEL = process.env.GROK_MODEL || config.grokModel || '';
+
 // GitHub repo aur token (Render Environment se aayega)
 const GITHUB_TOKEN = process.env.GITHUB_TOKEN || '';
 const GITHUB_REPO = process.env.GITHUB_REPO || 'satyamkumarchaurasia62-crypto/Instagram-ai-bot';
@@ -257,6 +262,75 @@ function findFaqAnswer(userText) {
     }
 
     return bestItem ? bestItem.answer : null;
+}
+
+// Grok AI se smart reply lene ka function
+async function askGrokAi(userText) {
+    if (!GROK_API_KEY || !GROK_API_URL || !GROK_MODEL) {
+        return null;
+    }
+
+    const faqContext = Array.isArray(FAQ_DATA) && FAQ_DATA.length > 0
+        ? FAQ_DATA.map((f) => `- [${f.category || 'faq'}]: ${f.answer}`).join('\n')
+        : 'No extra FAQ context available.';
+
+    const systemPrompt = [
+        `You are a helpful customer support AI assistant for "${STORE_NAME}" on Instagram DM.`,
+        `Reply politely, clearly, and concisely in the same language/style as the user (Hindi, Hinglish, or English).`,
+        `Use the store FAQ rules below when relevant, and do not invent policy rules that contradict them:`,
+        faqContext
+    ].join('\n');
+
+    try {
+        const response = await axios.post(
+            GROK_API_URL,
+            {
+                model: GROK_MODEL,
+                messages: [
+                    { role: 'system', content: systemPrompt },
+                    { role: 'user', content: String(userText || '').trim() }
+                ],
+                temperature: 0.4
+            },
+            {
+                headers: {
+                    Authorization: `Bearer ${GROK_API_KEY}`,
+                    'Content-Type': 'application/json'
+                },
+                timeout: 15000
+            }
+        );
+
+        const aiText =
+            response &&
+            response.data &&
+            Array.isArray(response.data.choices) &&
+            response.data.choices[0] &&
+            response.data.choices[0].message &&
+            response.data.choices[0].message.content;
+
+        return aiText ? String(aiText).trim() : null;
+    } catch (err) {
+        console.error('Grok AI error:', err.response ? err.response.data : err.message);
+        return null;
+    }
+}
+
+async function getSmartReply(userText) {
+    const faqAnswer = findFaqAnswer(userText);
+    if (faqAnswer) {
+        console.log('Reply Source: FAQ_JSON');
+        return faqAnswer;
+    }
+
+    const grokAnswer = await askGrokAi(userText);
+    if (grokAnswer) {
+        console.log('Reply Source: GROK_AI');
+        return grokAnswer;
+    }
+
+    console.log('Reply Source: SAFE_FALLBACK');
+    return `Welcome to ${STORE_NAME}! Aap order, payment (COD/UPI), delivery, ya return ke baare mein pooch sakte hain.`;
 }
 
 // Comments ka data GitHub ki users file mein save karna
@@ -621,11 +695,7 @@ app.post('/webhook', async (req, res) => {
                         const messageText = event.message.text.trim();
                         if (senderId && messageText) {
                             console.log(`Received DM from ${senderId}: ${messageText}`);
-                            const faqAnswer = findFaqAnswer(messageText);
-                            console.log('FAQ Match Result:', { messageText, matched: Boolean(faqAnswer) });
-                            const replyText = faqAnswer
-                                ? faqAnswer
-                                : `Welcome to ${STORE_NAME}! Aap order, delivery, COD/UPI, ya return ke baare mein pooch sakte hain.`;
+                            const replyText = await getSmartReply(messageText);
                             await sendInstagramMessage(webhookAccountId, senderId, replyText);
                         }
                     }
