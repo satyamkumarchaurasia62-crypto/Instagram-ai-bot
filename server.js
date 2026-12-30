@@ -743,6 +743,56 @@ async function sendInstagramMessage(senderAccountId, recipientId, responseMessag
     }
 }
 
+// Comment par AI se smooth aur pyara public reply banwana
+async function generatePublicCommentReply(commentText, matchedKeyword) {
+    const fallbackReply = 'Check your DM! 😊';
+    if (!GROK_API_KEY || !GROK_API_URL || !GROK_MODEL) {
+        return fallbackReply;
+    }
+
+    try {
+        const response = await axios.post(
+            GROK_API_URL,
+            {
+                model: GROK_MODEL,
+                messages: [
+                    {
+                        role: 'system',
+                        content: `You are a friendly social media manager for "${STORE_NAME}" on Instagram. Write a very short, warm, cute public reply (1 line, max 10-12 words) to a user's comment, letting them know you have sent the details/offer to their DM. Match their language (Hinglish/Hindi/English). Use 1 cute emoji. No markdown, no quotes.`
+                    },
+                    {
+                        role: 'user',
+                        content: `User commented: "${commentText}" (matched keyword: ${matchedKeyword})`
+                    }
+                ],
+                temperature: 0.7,
+                max_tokens: 40
+            },
+            {
+                headers: {
+                    Authorization: `Bearer ${GROK_API_KEY}`,
+                    'Content-Type': 'application/json'
+                },
+                timeout: 10000
+            }
+        );
+
+        let reply =
+            response &&
+            response.data &&
+            Array.isArray(response.data.choices) &&
+            response.data.choices[0] &&
+            response.data.choices[0].message &&
+            response.data.choices[0].message.content;
+
+        if (!reply) return fallbackReply;
+        return String(reply).replace(/[*#"`]/g, '').trim() || fallbackReply;
+    } catch (err) {
+        console.error('[COMMENT AI REPLY ERROR]', err.response ? err.response.data : err.message);
+        return fallbackReply;
+    }
+}
+
 async function replyToComment(commentId, replyText) {
     if (!PAGE_ACCESS_TOKEN || !commentId) return;
 
@@ -799,16 +849,20 @@ app.post('/webhook', async (req, res) => {
                             );
 
                             const couponCode =
-                                (matchedRecord && matchedRecord.couponCode) || KEYWORD_COUPONS[matchedKeyword];
-                            const softMessage =
-                                (matchedRecord && matchedRecord.dmMessage) ||
-                                `Namaste! Aapke "${matchedKeyword}" comment ke liye aapka coupon code hai: ${couponCode}`;
+                                (matchedRecord && matchedRecord.couponCode) || KEYWORD_COUPONS[matchedKeyword] || '';
+                            const customDmMessage =
+                                matchedRecord && matchedRecord.dmMessage ? String(matchedRecord.dmMessage).trim() : '';
                             const reelUrl = (matchedRecord && matchedRecord.reelUrl) || '';
                             const followCheck = Boolean(matchedRecord && matchedRecord.followCheck);
 
-                            await replyToComment(commentId, 'Check your DM');
+                            // 1. Public comment par AI ka smooth aur pyara reply
+                            const publicReply = await generatePublicCommentReply(change.value.text || commentText, matchedKeyword);
+                            await replyToComment(commentId, publicReply);
 
-                            const dmText = `${softMessage} — Coupon: ${couponCode} (${STORE_NAME})`;
+                            // 2. DM mein bilkul wahi message jo aapne Admin Panel mein likha hai
+                            const dmText = customDmMessage
+                                ? customDmMessage
+                                : `Namaste! Aapke "${matchedKeyword}" comment ke liye aapka coupon code hai: ${couponCode} (${STORE_NAME})`;
 
                             await sendInstagramMessage(webhookAccountId, commenterId, dmText, commentId);
 
@@ -819,7 +873,7 @@ app.post('/webhook', async (req, res) => {
                                 matchedKeyword,
                                 couponCode,
                                 reelUrl,
-                                dmMessage: softMessage,
+                                dmMessage: dmText,
                                 followCheck,
                                 repliedAt: new Date().toISOString()
                             });
