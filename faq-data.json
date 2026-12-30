@@ -1,38 +1,78 @@
 [
   {
     "category": "about_store",
-    "keywords": ["about", "who are you", "pinki latest fashions", "trusted", "registered", "udyam", "msme", "genuine", "real"],
-    "answer": "Pinki Latest Fashions is a Govt. Registered MSME Enterprise (Udyam Reg No: UDYAM-UP-28-0178340) offering ready-to-wear ladies designer and ethnic wear at the lowest possible prices with complete transparency and hassle-free refunds."
+    "keywords": ["about", "who are you", "pinki latest fashions", "trusted", "registered", "udyam", "msme", "genuine", "real", "company profile"],
+    "answer": "Pinki Latest Fashions is a Govt. Registered MSME Enterprise (Udyam Reg No: UDYAM-UP-28-0178340 | GST: 09IPVPD7605Q1ZS) offering ready-to-wear ladies designer and ethnic wear at the lowest possible prices with complete transparency, high-quality fabrics, and hassle-free services."
+  },
+  {
+    "category": "gst_tax",
+    "keywords": ["gst", "tax", "gst registered", "gst number", "invoice", "gstin", "bill"],
+    "answer": "Yes, Pinki Latest Fashions is fully verified and registered. Our GSTIN is 09IPVPD7605Q1ZS and Udyam Registration No. is UDYAM-UP-28-0178340. For formal tax invoices, you can reach out to our customer support team."
+  },
+  {
+    "category": "privacy_policy",
+    "keywords": ["privacy", "data", "secure", "personal information", "policy", "safe", "confidentiality"],
+    "answer": "We respect your privacy. All personal information (such as name, phone number, address, and email) collected during login or checkout is strictly secured via HTTPS and Firebase Authentication. We use it only to process orders and never share data with third parties."
+  },
+  {
+    "category": "terms_conditions",
+    "keywords": ["terms", "conditions", "rules", "usage", "policy agreement"],
+    "answer": "By using pinkilatestfashions.in, you agree to our store policies regarding pricing, manual UPI verification, shipping timelines, unboxing video requirements for damages, and return guidelines."
   },
   {
     "category": "account_login",
-    "keywords": ["account", "login", "sign up", "register", "google", "password", "otp", "verify"],
-    "answer": "A verified account is mandatory to place orders and receive smooth refunds. You can sign up via Google Authentication or Manual Sign Up (requires both mobile and email verification). Important: Your account name must match your bank account name, as refunds are not processed to third-party accounts."
+    "keywords": ["account", "login", "sign up", "register", "google", "google authenticator", "account method", "steps", "kaise banaye", "password", "otp", "resend otp", "verify"],
+    "answer": "Account banane aur login karne ke  methods hain:\n\n1. Manual Sign Up (Naya Account Banane ke liye):\n- Login page par 'Sign Up' button par click karein.\n- Apna poora naam (jo bank account se match karta ho) daalein.\n- Email aur Mobile Number daalkar OTP se verify karein (ek baar Send OTP dabane ke baad 2 minutes ka timer chalta hai, uske baad Resend OTP button khulta hai).\n- Optional: Agar kisi dost ne refer kiya hai toh uska Reference ID daalein.\n- Apna Password, Security Question aur Answer set karein.\n- Address aur 6-digit Pincode daalein (District aur State automatically fill ho jayenge).\n- 'Create My Account' par click karein.\n\n2. Google Authenticator (Sirf Login ke liye):\n- Ab Google Authenticator se naya account create nahi hota, isse sirf pehle se bane account mein bina baar-baar password daale login kiya ja sakta hai.\n- Account / Sign In page kholein.\n- 'Continue with Google' par click karein aur apna registered email select karein.\n- Verification complete hote hi aap seedha login ho jayenge.\n- Agar account pehle se nahi bana hai, toh pehle Manual Sign Up se account banayein."
+  },
+  {
+    "category": "refer_rewards",
+    "keywords": ["refer", "referral", "reward", "reward id", "reference id", "refer and earn", "discount"],
+    "answer": "You can share your Reference ID from the Refer page. New users can optionally enter a Referrer Reference ID during Sign Up. Once a referral reward is approved, you receive a Reward ID that can be applied inside the Shopping Cart checkout box to get your discount on an order. Each Reward ID can be used only once by its owner account."
   },
   {
     "category": "payment_cod_upi",
     "keywords": ["payment", "cod", "cash on delivery", "upi", "bank", "utr", "screenshot", "pay", "charges", "extra fee"],
-    "answer": "We offer both Cash on Delivery (COD) with zero extra fees and Online UPI / Bank Payment. For Online UPI orders, you must pay the exact amount to our store UPI/QR and upload the 12-digit UTR number along with the payment screenshot, otherwise the order will be cancelled."
+    "answer": "We offer Cash on Delivery (COD) with zero extra fees and Online UPI/Bank Payment. For Online UPI, pay the exact amount to our store UPI/QR and upload the 12-digit UTR number and payment screenshot for manual verification, otherwise the order will be cancelled."
+  },
+  {
+    "category": "payment_failure",
+    "keywords": ["payment fail", "paisa kat gaya", "transaction failed", "double deduction", "automatic refund", "wahi screenshot"],
+    "answer": "Nahi, purane failed transaction ka screenshot lagakar order complete nahi hoga. Agar aapka payment fail ho gaya hai aur paise kat gaye hain, toh wo amount aapke bank dwara 24 se 48 ghante mein automatically refund kar diya jayega. Kripya naya successful payment karke uska UTR aur screenshot share karein. Agar galti se double payment ho gayi, toh hum aapko wo refund kar denge."
   },
   {
     "category": "delivery_shipping",
     "keywords": ["delivery", "shipping", "kab tak", "days", "time", "free delivery", "charges", "tracking", "courier", "order kahan hai"],
-    "answer": "Delivery timelines: 1 to 3 days for Local & NCR, approx. 7 days for 500–600 km distance, and 8 to 10 days for 1000–2000 km Pan-India. Delivery is FREE on orders of ₹999 or above. Once dispatched, your courier partner name and live tracking ID are updated in your order details."
+    "answer": "Delivery timelines: 1 to 3 days for Local & NCR, approx. 7 days for 500–600 km distance, and 8 to 10 days for 1000–2000 km Pan-India. Delivery is FREE on orders of ₹999 or above."
+  },
+  {
+    "category": "order_tracking",
+    "keywords": ["track", "tracking id", "awb", "courier status", "kahan pahucha", "dispatch"],
+    "answer": "Once dispatched from our store, your courier partner name and live tracking ID are updated directly in your order details."
+  },
+  {
+    "category": "products_catalog",
+    "keywords": ["products", "collection", "clothes", "kurti", "gown", "suit", "price", "anarkali", "ethnic", "size chart", "photos"],
+    "answer": "We offer trending ladies designer wear including Royal Pink Anarkali Kurti (₹1299), Designer Ethnic Party Gown (₹1899), Floral Printed Cotton Suit Set (₹999), and Traditional Silk Festive Kurta (₹1499) with inner lining. Tap any product image or title to view multiple swipeable photos, full description, tags, size chart, and related outfits."
+  },
+  {
+    "category": "bulk_wholesale",
+    "keywords": ["bulk", "wholesale", "reselling", "reseller", "thok", "jyada kapde"],
+    "answer": "Yes, we accept bulk and wholesale orders. For wholesale inquiries and special pricing, you can call us directly on our calling helpline +91 8130748293 (Calls Only)."
   },
   {
     "category": "unboxing_damaged",
     "keywords": ["unboxing", "video", "damaged", "torn", "defect", "wrong item", "broken", "proof"],
-    "answer": "Recording a clear, uncut 360-degree unboxing video while opening the parcel is strictly mandatory. For any torn, damaged, or wrong item, raise a request within 24 to 48 hours of delivery with the unboxing video and clear photos. Requests without video proof or after 48 hours are not accepted."
+    "answer": "A clear, uncut 360-degree unboxing video is strictly mandatory while opening the parcel. For torn, damaged, or wrong items, raise a request within 24 to 48 hours with the video and photos. Requests without video proof or after 48 hours are rejected."
   },
   {
     "category": "cancellation",
     "keywords": ["cancel", "cancellation", "order cancel"],
-    "answer": "Orders can only be cancelled within 24 hours of placement (before acceptance or dispatch). For prepaid UPI orders, please provide your valid UPI ID or bank details along with the payment screenshot during cancellation for a refund."
+    "answer": "Orders can only be cancelled within 24 hours of placement before dispatch. For prepaid UPI cancellations, provide your valid UPI ID or bank details along with the payment screenshot for refunds."
   },
   {
     "category": "return_exchange",
     "keywords": ["return", "exchange", "size", "fit", "dislike", "pickup", "tags", "wapas"],
-    "answer": "Returns/exchanges are accepted only for size fitting issues or product dislike, provided the outfit is unused with all original tags intact. If there is no fault from our side, return courier pickup charges are deducted from the refund. If the mistake is ours, pickup is 100% free."
+    "answer": "Returns/exchanges are accepted for size issues or dislike within policy windows, with original tags intact. If the fault is ours, return pickup is 100% free; otherwise, courier pickup charges apply. You can also opt for an exchange."
   },
   {
     "category": "refund_process",
@@ -40,8 +80,13 @@
     "answer": "Once your returned parcel reaches our warehouse and passes quality inspection, your refund is credited directly to your UPI ID or Bank Account within 12 to 27 hours."
   },
   {
+    "category": "support_timings",
+    "keywords": ["timing", "working hours", "kab khulta hai", "support time"],
+    "answer": "Our customer support and calling window is open Monday to Sunday from 10:00 AM to 5:00 PM."
+  },
+  {
     "category": "contact_support",
-    "keywords": ["contact", "number", "whatsapp", "helpline", "address", "location", "store", "support", "help"],
-    "answer": "You can reach us on our Customer Helpline & WhatsApp at +91 8130748293. Our store is located at Omicron-1, EWS Apartment, Lal Building, Block-C 193, Gautam Buddha Nagar, Uttar Pradesh."
+    "keywords": ["contact", "number", "calling number", "helpline", "phone", "address", "location", "store", "support", "help"],
+    "answer": "You can reach us on our calling helpline at +91 8130748293 (Calls Only). Our store address is Omicron-1, Block-C 193, Greater Noida, Uttar Pradesh."
   }
 ]
