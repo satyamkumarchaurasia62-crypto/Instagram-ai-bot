@@ -376,7 +376,7 @@ async function askGrokAi(userText, historyMessages = [], isNewChat = false) {
         faqContext,
         `STRICT STYLE RULES:`,
         `1. NEVER use Markdown formatting like **, *, #, _, or bullet symbols. Write in plain, clean text only.`,
-        `2. Talk smoothly and naturally like a real person on Instagram DM (in Hindi, Hinglish, or English matching the user).`,
+        `2. Talk smoothly and naturally like a real person on Instagram DM (in Hindi, Hinglish, English, or any Indian language matching the user).`,
         `3. Keep replies short, easy to read, and complete in one message. Avoid long robotic essays or too many numbered lists unless really needed.`,
         `4. Keep track of the ongoing chat so you don't repeat yourself.`,
         `5. ${isNewChat ? 'This is a fresh chat start; give a brief, warm greeting and ask how you can help.' : 'Do not repeat a welcome message in the middle of an ongoing conversation.'}`,
@@ -743,8 +743,138 @@ async function sendInstagramMessage(senderAccountId, recipientId, responseMessag
     }
 }
 
-// Comment par AI se smooth aur pyara public reply banwana
-async function generatePublicCommentReply(commentText, matchedKeyword) {
+// Kisi bhi Indian language mein comment ka meaning/name match karna + language detect karna
+async function matchCommentKeywordAndLanguage(rawCommentText, validKeywords) {
+    const cleanText = String(rawCommentText || '').trim();
+    if (!cleanText || !Array.isArray(validKeywords) || validKeywords.length === 0) {
+        return { matchedKeyword: null, language: 'Hinglish' };
+    }
+
+    const upperText = cleanText.toUpperCase();
+    // 1. Fast direct English match
+    const directMatch = validKeywords.find((kw) => upperText.includes(kw));
+    if (directMatch) {
+        return { matchedKeyword: directMatch, language: 'Hinglish' };
+    }
+
+    // 2. AI semantic + transliteration match across all Indian languages
+    if (!GROK_API_KEY || !GROK_API_URL || !GROK_MODEL) {
+        return { matchedKeyword: null, language: 'Hinglish' };
+    }
+
+    try {
+        const response = await axios.post(
+            GROK_API_URL,
+            {
+                model: GROK_MODEL,
+                messages: [
+                    {
+                        role: 'system',
+                        content: [
+                            `You are a strict keyword matcher for Instagram comments across ALL Indian languages (Hindi, Hinglish, Marathi, Tamil, Telugu, Bengali, Gujarati, Punjabi, Kannada, Malayalam, Odia, Urdu, English, etc.).`,
+                            `Valid target keywords: ${JSON.stringify(validKeywords)}`,
+                            `Task: Check if the user's comment matches ANY target keyword by meaning, translation, transliteration (e.g. a name like "सत्यम" matching "SATYAM" or "पहला ऑर्डर" matching "FIRST ORDER"), or minor spelling typo.`,
+                            `If the comment is just general praise or unrelated (like "nice", "super", "mast", emojis only), set matchedKeyword to null.`,
+                            `Respond ONLY with valid JSON: {"matchedKeyword": "EXACT_TARGET_KEYWORD_OR_NULL", "language": "Detected language name e.g. Hindi, Tamil, Bengali, Marathi, English, Hinglish"}`
+                        ].join('\n')
+                    },
+                    {
+                        role: 'user',
+                        content: `Comment: "${cleanText}"`
+                    }
+                ],
+                temperature: 0.1,
+                max_tokens: 80
+            },
+            {
+                headers: {
+                    Authorization: `Bearer ${GROK_API_KEY}`,
+                    'Content-Type': 'application/json'
+                },
+                timeout: 10000
+            }
+        );
+
+        const raw =
+            response &&
+            response.data &&
+            Array.isArray(response.data.choices) &&
+            response.data.choices[0] &&
+            response.data.choices[0].message &&
+            response.data.choices[0].message.content;
+
+        if (!raw) return { matchedKeyword: null, language: 'Hinglish' };
+
+        const jsonMatch = String(raw).match(/\{[\s\S]*\}/);
+        if (!jsonMatch) return { matchedKeyword: null, language: 'Hinglish' };
+
+        const parsed = JSON.parse(jsonMatch[0]);
+        const matched = parsed.matchedKeyword ? String(parsed.matchedKeyword).trim().toUpperCase() : null;
+        const isValid = matched && validKeywords.includes(matched);
+        const language = parsed.language ? String(parsed.language).trim() : 'Hinglish';
+
+        console.log(`[AI KEYWORD MATCH] Comment: "${cleanText}" => Keyword: ${isValid ? matched : 'NONE'} | Lang: ${language}`);
+        return { matchedKeyword: isValid ? matched : null, language };
+    } catch (err) {
+        console.error('[AI KEYWORD MATCH ERROR]', err.response ? err.response.data : err.message);
+        return { matchedKeyword: null, language: 'Hinglish' };
+    }
+}
+
+// DM message ko user ki language mein translate/adapt karna (Coupon code hamesha English mein rahega)
+async function localizeDmMessage(text, targetLanguage) {
+    const cleanLang = String(targetLanguage || 'Hinglish').trim();
+    if (!text || cleanLang.toLowerCase() === 'hinglish' || cleanLang.toLowerCase() === 'english') {
+        return text;
+    }
+    if (!GROK_API_KEY || !GROK_API_URL || !GROK_MODEL) {
+        return text;
+    }
+
+    try {
+        const response = await axios.post(
+            GROK_API_URL,
+            {
+                model: GROK_MODEL,
+                messages: [
+                    {
+                        role: 'system',
+                        content: `Translate the following short Instagram DM naturally into ${cleanLang}. Keep any brand names (@pinkilatestfashions.in), emojis, and coupon codes EXACTLY as they are in English. No markdown, no quotes, return only the translated message.`
+                    },
+                    {
+                        role: 'user',
+                        content: text
+                    }
+                ],
+                temperature: 0.3,
+                max_tokens: 200
+            },
+            {
+                headers: {
+                    Authorization: `Bearer ${GROK_API_KEY}`,
+                    'Content-Type': 'application/json'
+                },
+                timeout: 10000
+            }
+        );
+
+        const translated =
+            response &&
+            response.data &&
+            Array.isArray(response.data.choices) &&
+            response.data.choices[0] &&
+            response.data.choices[0].message &&
+            response.data.choices[0].message.content;
+
+        return translated ? String(translated).replace(/[*#"`]/g, '').trim() : text;
+    } catch (err) {
+        console.warn('[LOCALIZE DM WARNING]', err.message);
+        return text;
+    }
+}
+
+// Comment par AI se smooth aur pyara public reply banwana (user ki language mein)
+async function generatePublicCommentReply(commentText, matchedKeyword, language = 'Hinglish') {
     const fallbackReply = 'Check your DM! 😊';
     if (!GROK_API_KEY || !GROK_API_URL || !GROK_MODEL) {
         return fallbackReply;
@@ -758,7 +888,7 @@ async function generatePublicCommentReply(commentText, matchedKeyword) {
                 messages: [
                     {
                         role: 'system',
-                        content: `You are a friendly social media manager for "${STORE_NAME}" on Instagram. Write a very short, warm, cute public reply (1 line, max 10-12 words) to a user's comment, letting them know you have sent the details/offer to their DM. Match their language (Hinglish/Hindi/English). Use 1 cute emoji. No markdown, no quotes.`
+                        content: `You are a friendly social media manager for "${STORE_NAME}" on Instagram. Write a very short, warm, cute public reply (1 line, max 10-12 words) in ${language} to a user's comment, letting them know you have sent the details/offer to their DM. Use 1 cute emoji. No markdown, no quotes.`
                     },
                     {
                         role: 'user',
@@ -766,7 +896,7 @@ async function generatePublicCommentReply(commentText, matchedKeyword) {
                     }
                 ],
                 temperature: 0.7,
-                max_tokens: 40
+                max_tokens: 45
             },
             {
                 headers: {
@@ -790,6 +920,30 @@ async function generatePublicCommentReply(commentText, matchedKeyword) {
     } catch (err) {
         console.error('[COMMENT AI REPLY ERROR]', err.response ? err.response.data : err.message);
         return fallbackReply;
+    }
+}
+
+// Check karna ki user page ko follow karta hai ya nahi (Meta Graph API)
+async function checkIfUserFollows(userId) {
+    if (!PAGE_ACCESS_TOKEN || !userId) return { checked: false, isFollowing: false };
+
+    try {
+        const res = await axios.get(`https://graph.facebook.com/v21.0/${userId}`, {
+            params: {
+                fields: 'is_user_follow_business',
+                access_token: PAGE_ACCESS_TOKEN
+            },
+            timeout: 10000
+        });
+        const isFollowing = Boolean(res.data && res.data.is_user_follow_business);
+        console.log(`[FOLLOW CHECK] User ${userId} following: ${isFollowing}`);
+        return { checked: true, isFollowing };
+    } catch (err) {
+        console.warn(
+            '[FOLLOW CHECK WARNING]',
+            err.response ? JSON.stringify(err.response.data) : err.message
+        );
+        return { checked: false, isFollowing: false };
     }
 }
 
@@ -832,15 +986,17 @@ app.post('/webhook', async (req, res) => {
                         console.log('New Comment Received:', JSON.stringify(change.value));
 
                         const commentId = change.value.id;
-                        const commentText = (change.value.text || '').trim().toUpperCase();
+                        const rawCommentText = String(change.value.text || '').trim();
                         const commenterId = change.value.from ? change.value.from.id : null;
 
                         if (commenterId && commenterId === (ENV_INSTAGRAM_ACCOUNT_ID || webhookAccountId)) {
                             continue;
                         }
 
-                        const matchedKeyword = Object.keys(KEYWORD_COUPONS).find((kw) =>
-                            commentText.includes(kw)
+                        const validKeywords = Object.keys(KEYWORD_COUPONS);
+                        const { matchedKeyword, language } = await matchCommentKeywordAndLanguage(
+                            rawCommentText,
+                            validKeywords
                         );
 
                         if (matchedKeyword && commentId) {
@@ -855,26 +1011,67 @@ app.post('/webhook', async (req, res) => {
                             const reelUrl = (matchedRecord && matchedRecord.reelUrl) || '';
                             const followCheck = Boolean(matchedRecord && matchedRecord.followCheck);
 
-                            // 1. Public comment par AI ka smooth aur pyara reply
-                            const publicReply = await generatePublicCommentReply(change.value.text || commentText, matchedKeyword);
+                            // Public reply har baar normal aur pyara jayega (user ki language mein)
+                            const publicReply = await generatePublicCommentReply(rawCommentText, matchedKeyword, language);
                             await replyToComment(commentId, publicReply);
 
-                            // 2. DM mein bilkul wahi message jo aapne Admin Panel mein likha hai
-                            const dmText = customDmMessage
+                            // LAYER 1: Check karein ki is user ko ye coupon pehle mil chuka hai ya nahi
+                            const alreadyClaimed = USER_COMMENTS.some(
+                                (entry) =>
+                                    String(entry.commenterId || '') === String(commenterId || '') &&
+                                    String(entry.matchedKeyword || '').trim().toUpperCase() === matchedKeyword &&
+                                    entry.couponDelivered !== false
+                            );
+
+                            if (alreadyClaimed) {
+                                console.log(`[DUPLICATE BLOCKED] User ${commenterId} already claimed ${matchedKeyword}`);
+                                const dupMsg = await localizeDmMessage(
+                                    `Namaste! Aapko "${matchedKeyword}" offer ka coupon pehle hi mil chuka hai. Har user ek hi baar ye coupon le sakta hai. 😊`,
+                                    language
+                                );
+                                await sendInstagramMessage(webhookAccountId, commenterId, dupMsg, commentId);
+                                continue;
+                            }
+
+                            // LAYER 2: Agar followCheck ON hai, to follow status verify karein
+                            if (followCheck && commenterId) {
+                                const followStatus = await checkIfUserFollows(commenterId);
+                                if (!followStatus.isFollowing) {
+                                    console.log(`[FOLLOW REQUIRED] User ${commenterId} is not following yet.`);
+                                    const followMsg = await localizeDmMessage(
+                                        `Namaste! Ye exclusive coupon sirf hamare followers ke liye hai. Kripya pehle @pinkilatestfashions.in ko follow karein aur phir dobara "${matchedKeyword}" comment karein! 🌸`,
+                                        language
+                                    );
+                                    await sendInstagramMessage(webhookAccountId, commenterId, followMsg, commentId);
+                                    continue;
+                                }
+                            }
+
+                            // LAYER 3: Dono condition pass hone par hi DM + Coupon bhejein
+                            const baseDmText = customDmMessage
                                 ? customDmMessage
-                                : `Namaste! Aapke "${matchedKeyword}" comment ke liye aapka coupon code hai: ${couponCode} (${STORE_NAME})`;
+                                : `Namaste! Aapke "${matchedKeyword}" comment ke liye aapka coupon code hai:`;
+
+                            let dmText = await localizeDmMessage(baseDmText, language);
+
+                            // Agar message mein coupon code nahi likha hai, to niche English mein jodein
+                            if (couponCode && !dmText.toUpperCase().includes(couponCode.toUpperCase())) {
+                                dmText = `${dmText}\n\nCoupon Code: ${couponCode}`;
+                            }
 
                             await sendInstagramMessage(webhookAccountId, commenterId, dmText, commentId);
 
                             await recordUserComment({
                                 commenterId: commenterId || null,
                                 commentId,
-                                commentText,
+                                commentText: rawCommentText,
                                 matchedKeyword,
+                                detectedLanguage: language,
                                 couponCode,
                                 reelUrl,
                                 dmMessage: dmText,
                                 followCheck,
+                                couponDelivered: true,
                                 repliedAt: new Date().toISOString()
                             });
                         }
