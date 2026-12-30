@@ -41,6 +41,7 @@ const GITHUB_REPO = process.env.GITHUB_REPO || 'satyamkumarchaurasia62-crypto/In
 const GITHUB_BRANCH = process.env.GITHUB_BRANCH || 'main';
 const GITHUB_REELS_PATH = process.env.GITHUB_REELS_PATH || 'reels-data.json';
 const GITHUB_USERS_PATH = process.env.GITHUB_USERS_PATH || 'users-history.json';
+const GITHUB_FAQ_PATH = process.env.GITHUB_FAQ_PATH || 'faq.json';
 
 const ENV_INSTAGRAM_ACCOUNT_ID =
     process.env.INSTAGRAM_ACCOUNT_ID ||
@@ -57,9 +58,11 @@ const KEYWORD_COUPONS = {
 
 let SAVED_REELS = [];
 let USER_COMMENTS = [];
+let FAQ_DATA = [];
 
 const REELS_DATA_PATH = path.join(__dirname, 'reels-data.json');
 const USERS_HISTORY_PATH = path.join(__dirname, 'users-history.json');
+const FAQ_DATA_PATH = path.join(__dirname, 'faq.json');
 
 function applyReelsToMemory(reelsList) {
     SAVED_REELS = Array.isArray(reelsList) ? reelsList : [];
@@ -210,10 +213,50 @@ async function syncFromGitHub() {
         console.warn('Local users file write warning:', e.message);
     }
 
+    const faqData = await loadArrayFromTargetFile(GITHUB_FAQ_PATH, []);
+    FAQ_DATA = faqData;
+    try {
+        fs.writeFileSync(FAQ_DATA_PATH, JSON.stringify(FAQ_DATA, null, 2));
+    } catch (e) {
+        console.warn('Local faq file write warning:', e.message);
+    }
+
     return {
         reelsLoaded: SAVED_REELS.length,
-        usersLoaded: USER_COMMENTS.length
+        usersLoaded: USER_COMMENTS.length,
+        faqsLoaded: FAQ_DATA.length
     };
+}
+
+function findFaqAnswer(userText) {
+    const query = String(userText || '').toLowerCase().trim();
+    if (!query || !Array.isArray(FAQ_DATA) || FAQ_DATA.length === 0) {
+        return null;
+    }
+
+    let bestItem = null;
+    let bestScore = 0;
+
+    for (const item of FAQ_DATA) {
+        if (!item || !item.answer) continue;
+        const keywords = Array.isArray(item.keywords) ? item.keywords : [];
+        let score = 0;
+
+        for (const kw of keywords) {
+            const cleanKw = String(kw || '').toLowerCase().trim();
+            if (!cleanKw) continue;
+            if (query.includes(cleanKw)) {
+                score += cleanKw.length + 2;
+            }
+        }
+
+        if (score > bestScore) {
+            bestScore = score;
+            bestItem = item;
+        }
+    }
+
+    return bestItem ? bestItem.answer : null;
 }
 
 // Comments ka data GitHub ki users file mein save karna
@@ -362,6 +405,8 @@ app.post('/api/save-reel', guardAdminPanel, async (req, res) => {
             }
         } else if (targetFile === normalizeRepoPath(GITHUB_USERS_PATH)) {
             USER_COMMENTS = currentList;
+        } else if (targetFile === normalizeRepoPath(GITHUB_FAQ_PATH)) {
+            FAQ_DATA = currentList;
         }
 
         let githubStatus = { saved: false, reason: 'Not attempted' };
@@ -409,6 +454,14 @@ app.get('/api/user-comments', guardAdminPanel, (req, res) => {
         success: true,
         total: USER_COMMENTS.length,
         users: USER_COMMENTS
+    });
+});
+
+app.get('/api/faqs', guardAdminPanel, (req, res) => {
+    res.json({
+        success: true,
+        total: FAQ_DATA.length,
+        faqs: FAQ_DATA
     });
 });
 
@@ -568,7 +621,10 @@ app.post('/webhook', async (req, res) => {
                         const messageText = event.message.text.trim();
                         if (senderId && messageText) {
                             console.log(`Received DM from ${senderId}: ${messageText}`);
-                            const replyText = `Aapne bola: "${messageText}". Main ${STORE_NAME} ka Bot hoon, jaldi hi aapko poori details deta hoon!`;
+                            const faqAnswer = findFaqAnswer(messageText);
+                            const replyText = faqAnswer
+                                ? faqAnswer
+                                : `Aapne bola: "${messageText}". Main ${STORE_NAME} ka Bot hoon, jaldi hi aapko poori details deta hoon!`;
                             await sendInstagramMessage(webhookAccountId, senderId, replyText);
                         }
                     }
