@@ -88,8 +88,8 @@ let USER_COMMENTS = [];
 let FAQ_DATA = [];
 
 const USER_SESSIONS = new Map();
-const MAX_HISTORY_MESSAGES = 8; // आखिरी 4 user + 4 assistant मैसेज
-const SESSION_TIMEOUT_MS = 2 * 60 * 60 * 1000; // 2 घंटे बाद नया सेशन
+const MAX_HISTORY_MESSAGES = 8; // Aakhiri 4 user + 4 assistant messages
+const SESSION_TIMEOUT_MS = 2 * 60 * 60 * 1000; // 2 ghante baad naya session
 const SMALL_FALLBACK_TEXT = `Maaf karna, abhi jawab taiyar nahi ho paya. Kripya thodi der baad dobara poochein.`;
 
 const REELS_DATA_PATH = path.join(__dirname, 'reels-data.json');
@@ -267,7 +267,7 @@ function isFreshGreeting(text) {
         .trim();
     if (!cleaned) return false;
 
-    const greetings = ['hi', 'hii', 'hiii', 'hello', 'hey', 'heyy', 'namaste', 'start', 'restart', 'new chat'];
+    const greetings = ['hi', 'hii', 'hiii', 'hello', 'hey', 'heyy', 'hlw', 'namaste', 'start', 'restart', 'new chat'];
     const words = cleaned.split(/\s+/);
 
     return words.length <= 2 && words.every((w) => greetings.includes(w));
@@ -309,19 +309,61 @@ function appendToSession(senderId, role, content) {
     USER_SESSIONS.set(senderId, session);
 }
 
-// Groq / AI se smart reply lene ka function (Detailed error checking ke saath)
+// Instagram voice note ko Groq Whisper se text mein convert karna
+async function transcribeInstagramAudio(audioUrl) {
+    if (!GROK_API_KEY || !audioUrl) return null;
+
+    try {
+        console.log('[AUDIO DOWNLOADING]', audioUrl.slice(0, 80));
+        const audioRes = await axios.get(audioUrl, {
+            responseType: 'arraybuffer',
+            timeout: 15000
+        });
+
+        const contentType = (audioRes.headers['content-type'] || 'audio/mp4').split(';')[0].trim();
+        let ext = 'mp4';
+        if (contentType.includes('ogg')) ext = 'ogg';
+        else if (contentType.includes('mpeg') || contentType.includes('mp3')) ext = 'mp3';
+        else if (contentType.includes('wav')) ext = 'wav';
+        else if (contentType.includes('webm')) ext = 'webm';
+        else if (contentType.includes('m4a') || contentType.includes('aac')) ext = 'm4a';
+
+        const formData = new FormData();
+        formData.append('file', new Blob([audioRes.data], { type: contentType }), `voice.${ext}`);
+        formData.append('model', 'whisper-large-v3-turbo');
+
+        const whisperRes = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+            method: 'POST',
+            headers: {
+                Authorization: `Bearer ${GROK_API_KEY}`
+            },
+            body: formData
+        });
+
+        const data = await whisperRes.json();
+        if (!whisperRes.ok) {
+            console.error('[WHISPER API ERROR]', whisperRes.status, JSON.stringify(data));
+            return null;
+        }
+
+        const text = data && data.text ? String(data.text).trim() : '';
+        console.log('[AUDIO TRANSCRIBED]:', text);
+        return text || null;
+    } catch (err) {
+        console.error('[AUDIO TRANSCRIBE ERROR]', err.response ? err.response.data : err.message);
+        return null;
+    }
+}
+
+// Groq / AI se smart reply lene ka function (Clean, smooth, no-markdown)
 async function askGrokAi(userText, historyMessages = [], isNewChat = false) {
     if (!GROK_API_KEY) {
-        console.error('[GROQ CONFIG ERROR] API Key missing hai! Render mein GROQ_API_KEY ya GROK_API_KEY set karein.');
+        console.error('[GROQ CONFIG ERROR] API Key missing hai!');
         return { ok: false, text: null, error: 'API_KEY_MISSING' };
     }
-    if (!GROK_API_URL) {
-        console.error('[GROQ CONFIG ERROR] API URL missing hai!');
-        return { ok: false, text: null, error: 'API_URL_MISSING' };
-    }
-    if (!GROK_MODEL) {
-        console.error('[GROQ CONFIG ERROR] Model name missing hai!');
-        return { ok: false, text: null, error: 'MODEL_MISSING' };
+    if (!GROK_API_URL || !GROK_MODEL) {
+        console.error('[GROQ CONFIG ERROR] API URL ya Model missing hai!');
+        return { ok: false, text: null, error: 'CONFIG_MISSING' };
     }
 
     const faqContext = Array.isArray(FAQ_DATA) && FAQ_DATA.length > 0
@@ -329,14 +371,16 @@ async function askGrokAi(userText, historyMessages = [], isNewChat = false) {
         : '[]';
 
     const systemPrompt = [
-        `You are a helpful, polite customer support AI assistant for "${STORE_NAME}" on Instagram DM.`,
-        `Here is the official store data and policies in JSON format:`,
+        `You are a warm, friendly, and human-like customer support assistant for "${STORE_NAME}" on Instagram DM.`,
+        `Official store data and policies (JSON):`,
         faqContext,
-        `Instructions:`,
-        `1. Understand the user's message naturally (including typos, Hindi, Hinglish, or English) and reply in the same language/style.`,
-        `2. Keep track of the ongoing conversation so you do not repeat yourself or lose context.`,
-        `3. ${isNewChat ? 'This is a fresh chat start; give a brief, warm greeting and ask how you can help.' : 'Do not repeat a welcome message in the middle of an ongoing conversation.'}`,
-        `4. If something is outside the store data, answer politely without inventing false policy details.`
+        `STRICT STYLE RULES:`,
+        `1. NEVER use Markdown formatting like **, *, #, _, or bullet symbols. Write in plain, clean text only.`,
+        `2. Talk smoothly and naturally like a real person on Instagram DM (in Hindi, Hinglish, or English matching the user).`,
+        `3. Keep replies short, easy to read, and complete in one message. Avoid long robotic essays or too many numbered lists unless really needed.`,
+        `4. Keep track of the ongoing chat so you don't repeat yourself.`,
+        `5. ${isNewChat ? 'This is a fresh chat start; give a brief, warm greeting and ask how you can help.' : 'Do not repeat a welcome message in the middle of an ongoing conversation.'}`,
+        `6. Only use the store data above for policies. If something is outside store info, politely ask them to contact 8130748293.`
     ].join('\n');
 
     const safeHistory = Array.isArray(historyMessages)
@@ -358,8 +402,8 @@ async function askGrokAi(userText, historyMessages = [], isNewChat = false) {
             {
                 model: GROK_MODEL,
                 messages: payloadMessages,
-                temperature: 0.4,
-                max_tokens: 250
+                temperature: 0.5,
+                max_tokens: 500
             },
             {
                 headers: {
@@ -370,7 +414,7 @@ async function askGrokAi(userText, historyMessages = [], isNewChat = false) {
             }
         );
 
-        const aiText =
+        let aiText =
             response &&
             response.data &&
             Array.isArray(response.data.choices) &&
@@ -383,7 +427,14 @@ async function askGrokAi(userText, historyMessages = [], isNewChat = false) {
             return { ok: false, text: null, error: 'EMPTY_RESPONSE', raw: response.data };
         }
 
-        return { ok: true, text: String(aiText).trim(), error: null };
+        // Extra safety: galti se aaye markdown stars/hashes hata dein
+        aiText = String(aiText)
+            .replace(/\*\*/g, '')
+            .replace(/^\s*\*\s+/gm, '• ')
+            .replace(/[#_`]/g, '')
+            .trim();
+
+        return { ok: true, text: aiText, error: null };
     } catch (err) {
         const status = err.response ? err.response.status : 'NO_RESPONSE';
         const errData = err.response ? err.response.data : err.message;
@@ -785,11 +836,36 @@ app.post('/webhook', async (req, res) => {
 
                 const messaging = entry.messaging || [];
                 for (const event of messaging) {
-                    if (event.message && event.message.text && !event.message.is_echo) {
+                    if (event.message && !event.message.is_echo) {
                         const senderId = event.sender && event.sender.id;
-                        const messageText = event.message.text.trim();
-                        if (senderId && messageText) {
-                            console.log(`Received DM from ${senderId}: ${messageText}`);
+                        if (!senderId) continue;
+
+                        let messageText = event.message.text ? event.message.text.trim() : '';
+
+                        // Agar text nahi hai, to audio attachment check karein
+                        if (!messageText && Array.isArray(event.message.attachments)) {
+                            const audioAttachment = event.message.attachments.find(
+                                (att) => att && att.type === 'audio' && att.payload && att.payload.url
+                            );
+
+                            if (audioAttachment) {
+                                console.log(`Received Audio DM from ${senderId}`);
+                                const transcribed = await transcribeInstagramAudio(audioAttachment.payload.url);
+                                if (transcribed) {
+                                    messageText = transcribed;
+                                } else {
+                                    await sendInstagramMessage(
+                                        webhookAccountId,
+                                        senderId,
+                                        'Maaf karna, main aapka voice note samajh nahi paya. Kripya type karke bhejein.'
+                                    );
+                                    continue;
+                                }
+                            }
+                        }
+
+                        if (messageText) {
+                            console.log(`Processing DM from ${senderId}: ${messageText}`);
                             const replyText = await getSmartReply(messageText, senderId);
                             await sendInstagramMessage(webhookAccountId, senderId, replyText);
                         }
