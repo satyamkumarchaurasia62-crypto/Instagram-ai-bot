@@ -1,16 +1,16 @@
 [
   {
     "userId": "1500525768859742",
-    "type": "follow",
-    "mediaId": "18066423266645348",
-    "commentId": "18134082343851275",
-    "rawCommentText": "free",
+    "type": "dm_unlock",
+    "mediaId": "17971426152212407",
+    "commentId": "18125264081135378",
+    "rawCommentText": "Free",
     "matchedKeyword": "FREE",
     "language": "Hinglish",
-    "couponCode": "Pinki1000",
-    "customDmMessage": "Hello! 🌸 Pinki Latest Fashions se judne ke liye shukriya. Aapke liye humne ye exclusive offer bheja hai—umeed hai aapko hamara collection pasand aayega! 💖",
-    "reelUrl": "https://www.instagram.com/p/DhAcFijSLG8/",
-    "followCheck": true,
-    "createdAt": 1798695800652
+    "couponCode": "Pinki700",
+    "customDmMessage": "Namaste! 💕 Hamari reel par comment karne ke liye thank you. Ye raha aapka special discount coupon code, shopping karte waqt zaroor use kijiyega! ✨",
+    "reelUrl": "https://www.instagram.com/p/Dgz8vgqhNbY/",
+    "followCheck": false,
+    "createdAt": 1798695870374
   }
 ]
