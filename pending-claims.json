@@ -1,1 +1,16 @@
-[]
+[
+  {
+    "userId": "1500525768859742",
+    "type": "follow",
+    "mediaId": "18066423266645348",
+    "commentId": "18134082343851275",
+    "rawCommentText": "free",
+    "matchedKeyword": "FREE",
+    "language": "Hinglish",
+    "couponCode": "Pinki1000",
+    "customDmMessage": "Hello! 🌸 Pinki Latest Fashions se judne ke liye shukriya. Aapke liye humne ye exclusive offer bheja hai—umeed hai aapko hamara collection pasand aayega! 💖",
+    "reelUrl": "https://www.instagram.com/p/DhAcFijSLG8/",
+    "followCheck": true,
+    "createdAt": 1798695800652
+  }
+]
