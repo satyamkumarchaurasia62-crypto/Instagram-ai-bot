@@ -14,7 +14,7 @@ try {
 const app = express();
 app.use(bodyParser.json());
 
-// Cross-origin requests ke liye CORS headers (DELETE aur x-admin-password add kiya gaya hai)
+// Cross-origin requests ke liye CORS headers
 app.use((req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
@@ -34,7 +34,6 @@ const PAGE_ACCESS_TOKEN = (
     ''
 ).trim();
 
-// .env se ADMIN_PASSWORD (ya purana ADMIN_KEY) uthayega
 const ADMIN_PASSWORD = (process.env.ADMIN_PASSWORD || process.env.ADMIN_KEY || '').trim();
 
 // Groq / Grok AI settings
@@ -62,13 +61,14 @@ const GROK_MODEL = (
     'llama-3.3-70b-versatile'
 ).trim();
 
-// GitHub repo aur token (Render Environment se aayega)
+// GitHub repo aur token
 const GITHUB_TOKEN = (process.env.GITHUB_TOKEN || '').trim();
 const GITHUB_REPO = (process.env.GITHUB_REPO || 'satyamkumarchaurasia62-crypto/Instagram-ai-bot').trim();
 const GITHUB_BRANCH = (process.env.GITHUB_BRANCH || 'main').trim();
 const GITHUB_REELS_PATH = (process.env.GITHUB_REELS_PATH || 'reels-data.json').trim();
 const GITHUB_USERS_PATH = (process.env.GITHUB_USERS_PATH || 'users-history.json').trim();
 const GITHUB_FAQ_PATH = (process.env.GITHUB_FAQ_PATH || 'faq.json').trim();
+const GITHUB_PENDING_PATH = (process.env.GITHUB_PENDING_PATH || 'pending-claims.json').trim();
 
 const ENV_INSTAGRAM_ACCOUNT_ID = (
     process.env.INSTAGRAM_ACCOUNT_ID ||
@@ -87,8 +87,11 @@ const KEYWORD_COUPONS = {
 let SAVED_REELS = [];
 let USER_COMMENTS = [];
 let FAQ_DATA = [];
+let PENDING_CLAIMS = [];
 
 const USER_SESSIONS = new Map();
+const PENDING_CLAIM_TTL_MS = 24 * 60 * 60 * 1000; // 24 ghante tak valid
+
 const MAX_HISTORY_MESSAGES = 8;
 const SESSION_TIMEOUT_MS = 2 * 60 * 60 * 1000;
 const SMALL_FALLBACK_TEXT = `Maaf karna, abhi jawab taiyar nahi ho paya. Kripya thodi der baad dobara poochein.`;
@@ -96,6 +99,7 @@ const SMALL_FALLBACK_TEXT = `Maaf karna, abhi jawab taiyar nahi ho paya. Kripya 
 const REELS_DATA_PATH = path.join(__dirname, 'reels-data.json');
 const USERS_HISTORY_PATH = path.join(__dirname, 'users-history.json');
 const FAQ_DATA_PATH = path.join(__dirname, 'faq.json');
+const PENDING_CLAIMS_PATH = path.join(__dirname, 'pending-claims.json');
 
 function applyReelsToMemory(reelsList) {
     SAVED_REELS = Array.isArray(reelsList) ? reelsList : [];
@@ -225,6 +229,64 @@ async function writeArrayToTargetFile(targetFile, dataArray, commitMessage) {
     return await saveJsonToGitHub(cleanFile, dataArray, commitMessage);
 }
 
+// Pending Claims ko GitHub file (pending-claims.json) mein save/update karna
+async function upsertPendingClaim(claimObj) {
+    const latestPending = await loadArrayFromTargetFile(GITHUB_PENDING_PATH, PENDING_CLAIMS);
+    const now = Date.now();
+
+    // Purane expired claims saaf karein aur same user ka purana entry replace karein
+    const cleaned = latestPending.filter(
+        (item) =>
+            item &&
+            String(item.userId || '') !== String(claimObj.userId) &&
+            (now - (item.createdAt || 0) < PENDING_CLAIM_TTL_MS)
+    );
+
+    cleaned.push(claimObj);
+    PENDING_CLAIMS = cleaned;
+
+    try {
+        fs.writeFileSync(PENDING_CLAIMS_PATH, JSON.stringify(PENDING_CLAIMS, null, 2));
+    } catch (e) {
+        console.warn('Local pending-claims.json write warning:', e.message);
+    }
+
+    try {
+        await writeArrayToTargetFile(
+            GITHUB_PENDING_PATH,
+            PENDING_CLAIMS,
+            `Save pending claim for user ${claimObj.userId}`
+        );
+    } catch (ghErr) {
+        console.error('GitHub pending-claims save error:', ghErr.response ? ghErr.response.data : ghErr.message);
+    }
+}
+
+// Pending Claim ko GitHub file se hatana jab coupon deliver ho jaye
+async function removePendingClaim(userId) {
+    const latestPending = await loadArrayFromTargetFile(GITHUB_PENDING_PATH, PENDING_CLAIMS);
+    const filtered = latestPending.filter(
+        (item) => item && String(item.userId || '') !== String(userId)
+    );
+    PENDING_CLAIMS = filtered;
+
+    try {
+        fs.writeFileSync(PENDING_CLAIMS_PATH, JSON.stringify(PENDING_CLAIMS, null, 2));
+    } catch (e) {
+        console.warn('Local pending-claims.json write warning:', e.message);
+    }
+
+    try {
+        await writeArrayToTargetFile(
+            GITHUB_PENDING_PATH,
+            PENDING_CLAIMS,
+            `Clear pending claim for user ${userId}`
+        );
+    } catch (ghErr) {
+        console.error('GitHub pending-claims delete error:', ghErr.response ? ghErr.response.data : ghErr.message);
+    }
+}
+
 async function syncFromGitHub() {
     const reelsData = await loadArrayFromTargetFile(GITHUB_REELS_PATH, []);
     applyReelsToMemory(reelsData);
@@ -250,10 +312,19 @@ async function syncFromGitHub() {
         console.warn('Local faq file write warning:', e.message);
     }
 
+    const pendingData = await loadArrayFromTargetFile(GITHUB_PENDING_PATH, []);
+    PENDING_CLAIMS = pendingData;
+    try {
+        fs.writeFileSync(PENDING_CLAIMS_PATH, JSON.stringify(PENDING_CLAIMS, null, 2));
+    } catch (e) {
+        console.warn('Local pending-claims file write warning:', e.message);
+    }
+
     return {
         reelsLoaded: SAVED_REELS.length,
         usersLoaded: USER_COMMENTS.length,
-        faqsLoaded: FAQ_DATA.length
+        faqsLoaded: FAQ_DATA.length,
+        pendingLoaded: PENDING_CLAIMS.length
     };
 }
 
@@ -268,6 +339,21 @@ function isFreshGreeting(text) {
     const words = cleaned.split(/\s+/);
 
     return words.length <= 2 && words.every((w) => greetings.includes(w));
+}
+
+function isFollowConfirmReply(text) {
+    const cleaned = String(text || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .trim();
+    if (!cleaned) return false;
+
+    const confirmWords = [
+        'done', 'followed', 'follow', 'following', 'yes', 'haan', 'ha', 'han',
+        'ok', 'okay', 'ho gaya', 'hogaya', 'kar diya', 'kardiya', 'check', 'unlock',
+        'hi', 'hii', 'hello', 'hey'
+    ];
+    return confirmWords.some((w) => cleaned === w || cleaned.includes(w));
 }
 
 function getActiveSessionMessages(senderId, incomingText) {
@@ -484,7 +570,7 @@ async function recordUserComment(logEntry) {
     }
 }
 
-// Admin API Security Middleware (.env ke ADMIN_PASSWORD se check karega)
+// Admin API Security Middleware
 function guardAdminPanel(req, res, next) {
     if (!ADMIN_PASSWORD) {
         return res.status(500).json({ success: false, message: 'Server par ADMIN_PASSWORD set nahi hai!' });
@@ -518,7 +604,6 @@ function resolveAdminHtmlPath() {
 
 const ADMIN_HTML_PATH = resolveAdminHtmlPath();
 
-// HTML routes open rahenge kyunki HTML ke andar hi Login Screen hai
 app.get('/p', (req, res) => {
     if (!fs.existsSync(ADMIN_HTML_PATH)) {
         return res.status(404).send('index.html not found');
@@ -533,7 +618,6 @@ app.get('/', (req, res) => {
     return res.redirect('/p');
 });
 
-// Admin Login Verify Route
 app.post('/api/admin-login', (req, res) => {
     if (!ADMIN_PASSWORD) {
         return res.status(500).json({ success: false, message: 'Server par ADMIN_PASSWORD set nahi hai!' });
@@ -545,7 +629,6 @@ app.post('/api/admin-login', (req, res) => {
     return res.status(401).json({ success: false, message: 'Galat password!' });
 });
 
-// Instagram se recent Reels / Posts fetch karna (Admin Panel dropdown ke liye)
 app.get('/api/instagram-posts', guardAdminPanel, async (req, res) => {
     try {
         if (!PAGE_ACCESS_TOKEN) {
@@ -594,7 +677,6 @@ app.get('/api/test-groq', guardAdminPanel, async (req, res) => {
     });
 });
 
-// Save ya Update Reel Automation (mediaId ke base par)
 app.post('/api/save-reel', guardAdminPanel, async (req, res) => {
     try {
         const body = req.body || {};
@@ -627,7 +709,6 @@ app.post('/api/save-reel', guardAdminPanel, async (req, res) => {
             targetFile === normalizeRepoPath(GITHUB_USERS_PATH) ? USER_COMMENTS : SAVED_REELS
         );
 
-        // Pehle mediaId se match karein, agar mediaId nahi hai to keyword se
         let existingIndex = -1;
         if (hasMediaId) {
             existingIndex = currentList.findIndex(
@@ -695,7 +776,6 @@ app.post('/api/save-reel', guardAdminPanel, async (req, res) => {
     }
 });
 
-// Delete Reel Automation (mediaId ke base par)
 app.delete('/api/delete-reel/:mediaId', guardAdminPanel, async (req, res) => {
     try {
         const targetId = String(req.params.mediaId || '').trim();
@@ -739,6 +819,14 @@ app.get('/api/user-comments', guardAdminPanel, (req, res) => {
     });
 });
 
+app.get('/api/pending-claims', guardAdminPanel, (req, res) => {
+    res.json({
+        success: true,
+        total: PENDING_CLAIMS.length,
+        pending: PENDING_CLAIMS
+    });
+});
+
 app.get('/api/faqs', guardAdminPanel, (req, res) => {
     res.json({
         success: true,
@@ -774,9 +862,9 @@ app.get('/webhook', (req, res) => {
     return res.sendStatus(400);
 });
 
-async function sendInstagramMessage(senderAccountId, recipientId, responseMessage, commentId = null) {
+async function sendInstagramMessage(senderAccountId, recipientId, responseMessage, commentId = null, quickReplies = null) {
     if (!PAGE_ACCESS_TOKEN || PAGE_ACCESS_TOKEN === 'Instagram_ai_123') {
-        console.error('Missing valid PAGE_ACCESS_TOKEN / INSTAGRAM_ACCESS_TOKEN in environment or config.');
+        console.error('Missing valid PAGE_ACCESS_TOKEN / INSTAGRAM_ACCESS_TOKEN.');
         return;
     }
 
@@ -787,13 +875,18 @@ async function sendInstagramMessage(senderAccountId, recipientId, responseMessag
     }
 
     const recipientPayload = commentId ? { comment_id: commentId } : { id: recipientId };
+    const messagePayload = { text: responseMessage };
+
+    if (!commentId && Array.isArray(quickReplies) && quickReplies.length > 0) {
+        messagePayload.quick_replies = quickReplies;
+    }
 
     try {
         await axios.post(
             `https://graph.facebook.com/v21.0/${igAccountId}/messages`,
             {
                 recipient: recipientPayload,
-                message: { text: responseMessage }
+                message: messagePayload
             },
             {
                 params: { access_token: PAGE_ACCESS_TOKEN }
@@ -801,6 +894,22 @@ async function sendInstagramMessage(senderAccountId, recipientId, responseMessag
         );
         console.log(`DM sent successfully via IG Account ${igAccountId} to ${commentId ? `comment ${commentId}` : recipientId}`);
     } catch (error) {
+        if (messagePayload.quick_replies) {
+            try {
+                await axios.post(
+                    `https://graph.facebook.com/v21.0/${igAccountId}/messages`,
+                    {
+                        recipient: recipientPayload,
+                        message: { text: responseMessage }
+                    },
+                    { params: { access_token: PAGE_ACCESS_TOKEN } }
+                );
+                return;
+            } catch (fallbackErr) {
+                console.error('Fallback DM error:', fallbackErr.response ? fallbackErr.response.data : fallbackErr.message);
+                return;
+            }
+        }
         console.error('Error sending DM:', error.response ? error.response.data : error.message);
     }
 }
@@ -896,7 +1005,7 @@ async function localizeDmMessage(text, targetLanguage) {
                 messages: [
                     {
                         role: 'system',
-                        content: `Translate the following short Instagram DM naturally into ${cleanLang}. Keep any brand names (@pinkilatestfashions.in), emojis, and coupon codes EXACTLY as they are in English. No markdown, no quotes, return only the translated message.`
+                        content: `Translate the following short Instagram DM naturally into ${cleanLang}. Keep any brand names (@pinkilatestfashions.in), the words DONE and Hi, emojis, and coupon codes EXACTLY as they are in English. No markdown, no quotes, return only the translated message.`
                     },
                     {
                         role: 'user',
@@ -930,11 +1039,19 @@ async function localizeDmMessage(text, targetLanguage) {
     }
 }
 
-async function generatePublicCommentReply(commentText, matchedKeyword, language = 'Hinglish') {
-    const fallbackReply = 'Check your DM! 😊';
+// Public Comment Reply (needsDmHint = true hone par user ko 'Hi' bhejne ka instruction dega)
+async function generatePublicCommentReply(commentText, matchedKeyword, language = 'Hinglish', needsDmHint = false) {
+    const fallbackReply = needsDmHint
+        ? 'Details DM mein bhej di hain! 😊 Agar privacy settings ki wajah se DM nahi aaya, to inbox mein bas "Hi" bhej dein—coupon turant mil jayega! ✨'
+        : 'Details DM mein bhej di hain, check karo! 😊';
+
     if (!GROK_API_KEY || !GROK_API_URL || !GROK_MODEL) {
         return fallbackReply;
     }
+
+    const instruction = needsDmHint
+        ? `Write a warm, short public reply (max 22 words) in ${language} saying details are sent to DM, and if they didn't receive it due to Instagram privacy settings (Message Requests off), just send "Hi" in our inbox to get the coupon instantly. Use 1 cute emoji. No markdown, no quotes.`
+        : `Write a very short, warm, cute public reply (1 line, max 10-12 words) in ${language} letting them know you have sent the details/offer to their DM. Use 1 cute emoji. No markdown, no quotes.`;
 
     try {
         const response = await axios.post(
@@ -944,7 +1061,7 @@ async function generatePublicCommentReply(commentText, matchedKeyword, language 
                 messages: [
                     {
                         role: 'system',
-                        content: `You are a friendly social media manager for "${STORE_NAME}" on Instagram. Write a very short, warm, cute public reply (1 line, max 10-12 words) in ${language} to a user's comment, letting them know you have sent the details/offer to their DM. Use 1 cute emoji. No markdown, no quotes.`
+                        content: `You are a friendly social media manager for "${STORE_NAME}" on Instagram. ${instruction}`
                     },
                     {
                         role: 'user',
@@ -952,7 +1069,7 @@ async function generatePublicCommentReply(commentText, matchedKeyword, language 
                     }
                 ],
                 temperature: 0.7,
-                max_tokens: 45
+                max_tokens: 75
             },
             {
                 headers: {
@@ -979,8 +1096,11 @@ async function generatePublicCommentReply(commentText, matchedKeyword, language 
     }
 }
 
+// Check follow status + detect #230 (user has never DMed before)
 async function checkIfUserFollows(userId) {
-    if (!PAGE_ACCESS_TOKEN || !userId) return { checked: false, isFollowing: false };
+    if (!PAGE_ACCESS_TOKEN || !userId) {
+        return { checked: false, isFollowing: false, needsConsent: false };
+    }
 
     try {
         const res = await axios.get(`https://graph.facebook.com/v21.0/${userId}`, {
@@ -991,10 +1111,16 @@ async function checkIfUserFollows(userId) {
             timeout: 10000
         });
         const isFollowing = Boolean(res.data && res.data.is_user_follow_business);
-        return { checked: true, isFollowing };
+        console.log(`[FOLLOW CHECK] User ${userId} following: ${isFollowing}`);
+        return { checked: true, isFollowing, needsConsent: false };
     } catch (err) {
+        const errCode = err.response && err.response.data && err.response.data.error ? err.response.data.error.code : null;
         console.warn('[FOLLOW CHECK WARNING]', err.response ? JSON.stringify(err.response.data) : err.message);
-        return { checked: false, isFollowing: false };
+        return {
+            checked: false,
+            isFollowing: false,
+            needsConsent: errCode === 230
+        };
     }
 }
 
@@ -1010,6 +1136,51 @@ async function replyToComment(commentId, replyText) {
         console.log(`Public comment reply sent on comment ${commentId}: "${replyText}"`);
     } catch (error) {
         console.error('Error replying to comment:', error.response ? error.response.data : error.message);
+    }
+}
+
+// Coupon bhejne aur users-history.json mein record save karne ka helper
+async function deliverCouponToUser({
+    webhookAccountId,
+    recipientId,
+    commentId = null,
+    mediaId,
+    rawCommentText,
+    matchedKeyword,
+    language,
+    couponCode,
+    customDmMessage,
+    reelUrl,
+    followCheck,
+    skipHistorySave = false
+}) {
+    const baseDmText = customDmMessage
+        ? customDmMessage
+        : `Namaste! Aapke "${matchedKeyword}" comment ke liye aapka coupon code hai:`;
+
+    let dmText = await localizeDmMessage(baseDmText, language);
+
+    if (couponCode && !dmText.toUpperCase().includes(couponCode.toUpperCase())) {
+        dmText = `${dmText}\n\nCoupon Code: ${couponCode}`;
+    }
+
+    await sendInstagramMessage(webhookAccountId, recipientId, dmText, commentId);
+
+    if (!skipHistorySave) {
+        await recordUserComment({
+            commenterId: recipientId || null,
+            commentId: commentId || null,
+            mediaId,
+            commentText: rawCommentText,
+            matchedKeyword,
+            detectedLanguage: language,
+            couponCode,
+            reelUrl,
+            dmMessage: dmText,
+            followCheck,
+            couponDelivered: true,
+            repliedAt: new Date().toISOString()
+        });
     }
 }
 
@@ -1040,12 +1211,10 @@ app.post('/webhook', async (req, res) => {
                             continue;
                         }
 
-                        // Sirf isi Reel (incomingMediaId) ke liye saved rule dhundhein
                         const reelSpecificRules = incomingMediaId
                             ? SAVED_REELS.filter((item) => String(item.mediaId || '').trim() === incomingMediaId)
                             : [];
 
-                        // Agar is reel ka koi rule saved nahi hai, to kisi doosri reel ka coupon mat bhejo
                         if (reelSpecificRules.length === 0) {
                             console.log(`[SKIP] Media ID ${incomingMediaId} ke liye koi automation set nahi hai.`);
                             continue;
@@ -1071,10 +1240,21 @@ app.post('/webhook', async (req, res) => {
                             const reelUrl = (matchedRecord && matchedRecord.reelUrl) || '';
                             const followCheck = Boolean(matchedRecord && matchedRecord.followCheck);
 
-                            const publicReply = await generatePublicCommentReply(rawCommentText, matchedKeyword, language);
+                            // Check karein ki user ne pehle kabhi DM kiya hai ya nahi (#230 = never DMed)
+                            const userStatus = commenterId
+                                ? await checkIfUserFollows(commenterId)
+                                : { checked: false, isFollowing: false, needsConsent: false };
+
+                            // Public reply: agar kabhi DM nahi kiya (needsConsent), to inbox mein "Hi" bhejne ka hint dein
+                            const publicReply = await generatePublicCommentReply(
+                                rawCommentText,
+                                matchedKeyword,
+                                language,
+                                userStatus.needsConsent
+                            );
                             await replyToComment(commentId, publicReply);
 
-                            // LAYER 1: Check karein ki user ne ISI reel (incomingMediaId) ka coupon pehle liya hai ya nahi
+                            // LAYER 1: Duplicate Check (isi reel par pehle le chuka hai)
                             const alreadyClaimed = USER_COMMENTS.some(
                                 (item) =>
                                     String(item.commenterId || '') === String(commenterId || '') &&
@@ -1092,45 +1272,82 @@ app.post('/webhook', async (req, res) => {
                                 continue;
                             }
 
-                            // LAYER 2: Follower Check
-                            if (followCheck && commenterId) {
-                                const followStatus = await checkIfUserFollows(commenterId);
-                                if (!followStatus.isFollowing) {
-                                    const followMsg = await localizeDmMessage(
-                                        `Namaste! Ye exclusive coupon sirf hamare followers ke liye hai. Kripya pehle @pinkilatestfashions.in ko follow karein aur phir dobara "${matchedKeyword}" comment karein! 🌸`,
-                                        language
-                                    );
-                                    await sendInstagramMessage(webhookAccountId, commenterId, followMsg, commentId);
-                                    continue;
-                                }
+                            // LAYER 2: Agar Follow Check ON hai aur user follow nahi karta (ya #230 hai)
+                            if (followCheck && commenterId && !userStatus.isFollowing) {
+                                await upsertPendingClaim({
+                                    userId: String(commenterId),
+                                    type: 'follow',
+                                    mediaId: incomingMediaId,
+                                    commentId,
+                                    rawCommentText,
+                                    matchedKeyword,
+                                    language,
+                                    couponCode,
+                                    customDmMessage,
+                                    reelUrl,
+                                    followCheck,
+                                    createdAt: Date.now()
+                                });
+
+                                const promptText = userStatus.needsConsent
+                                    ? `Namaste! 🌸 Apna special coupon unlock karne ke liye kripya @pinkilatestfashions.in ko follow karein aur yahan "DONE" likh kar reply karein! ✨`
+                                    : `Namaste! 🌸 Ye exclusive coupon sirf hamare followers ke liye hai. Kripya pehle @pinkilatestfashions.in ko follow karein aur phir yahan "DONE" likh kar reply karein! ✨`;
+
+                                const followMsg = await localizeDmMessage(promptText, language);
+                                await sendInstagramMessage(webhookAccountId, commenterId, followMsg, commentId);
+                                continue;
                             }
 
-                            // LAYER 3: Send DM + Coupon
-                            const baseDmText = customDmMessage
-                                ? customDmMessage
-                                : `Namaste! Aapke "${matchedKeyword}" comment ke liye aapka coupon code hai:`;
+                            // LAYER 3: Agar Follow Check OFF hai par user ne kabhi DM nahi kiya (#230)
+                            // -> pending-claims.json mein save karein taaki "Hi" bhejte hi turant coupon mil jaye
+                            if (!followCheck && commenterId && userStatus.needsConsent) {
+                                await upsertPendingClaim({
+                                    userId: String(commenterId),
+                                    type: 'dm_unlock',
+                                    mediaId: incomingMediaId,
+                                    commentId,
+                                    rawCommentText,
+                                    matchedKeyword,
+                                    language,
+                                    couponCode,
+                                    customDmMessage,
+                                    reelUrl,
+                                    followCheck,
+                                    createdAt: Date.now()
+                                });
 
-                            let dmText = await localizeDmMessage(baseDmText, language);
-
-                            if (couponCode && !dmText.toUpperCase().includes(couponCode.toUpperCase())) {
-                                dmText = `${dmText}\n\nCoupon Code: ${couponCode}`;
+                                // Apni taraf se DM try bhi karein (agar user ki setting Everyone hogi to turant mil jayega)
+                                // History mein abhi save nahi karenge jab tak DM unlock na ho jaye
+                                await deliverCouponToUser({
+                                    webhookAccountId,
+                                    recipientId: commenterId,
+                                    commentId,
+                                    mediaId: incomingMediaId,
+                                    rawCommentText,
+                                    matchedKeyword,
+                                    language,
+                                    couponCode,
+                                    customDmMessage,
+                                    reelUrl,
+                                    followCheck,
+                                    skipHistorySave: true
+                                });
+                                continue;
                             }
 
-                            await sendInstagramMessage(webhookAccountId, commenterId, dmText, commentId);
-
-                            await recordUserComment({
-                                commenterId: commenterId || null,
+                            // LAYER 4: Direct Coupon Delivery (purana user jo pehle DM kar chuka hai)
+                            await deliverCouponToUser({
+                                webhookAccountId,
+                                recipientId: commenterId,
                                 commentId,
                                 mediaId: incomingMediaId,
-                                commentText: rawCommentText,
+                                rawCommentText,
                                 matchedKeyword,
-                                detectedLanguage: language,
+                                language,
                                 couponCode,
+                                customDmMessage,
                                 reelUrl,
-                                dmMessage: dmText,
-                                followCheck,
-                                couponDelivered: true,
-                                repliedAt: new Date().toISOString()
+                                followCheck
                             });
                         }
                     } else if (change.field === 'messages' && change.value) {
@@ -1141,6 +1358,7 @@ app.post('/webhook', async (req, res) => {
                     }
                 }
 
+                // DM Messages Handler (Yahan "Hi" ya "DONE" aate hi pending-claims.json check hoga)
                 const messaging = entry.messaging || [];
                 for (const event of messaging) {
                     if (event.message && !event.message.is_echo) {
@@ -1169,10 +1387,93 @@ app.post('/webhook', async (req, res) => {
                             }
                         }
 
-                        if (messageText) {
-                            const replyText = await getSmartReply(messageText, senderId);
-                            await sendInstagramMessage(webhookAccountId, senderId, replyText);
+                        if (!messageText) continue;
+
+                        // STEP 2: pending-claims.json mein check karein ki is user ka koi bacha hua coupon hai kya
+                        const pendingClaim = PENDING_CLAIMS.find(
+                            (item) =>
+                                item &&
+                                String(item.userId || '') === String(senderId) &&
+                                (Date.now() - (item.createdAt || 0) < PENDING_CLAIM_TTL_MS)
+                        );
+
+                        if (pendingClaim) {
+                            // Duplicate safety check
+                            const alreadyClaimed = USER_COMMENTS.some(
+                                (item) =>
+                                    String(item.commenterId || '') === String(senderId) &&
+                                    String(item.mediaId || '') === String(pendingClaim.mediaId) &&
+                                    item.couponDelivered !== false
+                            );
+
+                            if (alreadyClaimed) {
+                                await removePendingClaim(senderId);
+                                const dupMsg = await localizeDmMessage(
+                                    `Namaste! Aapko is reel ka coupon pehle hi mil chuka hai. 😊`,
+                                    pendingClaim.language
+                                );
+                                await sendInstagramMessage(webhookAccountId, senderId, dupMsg);
+                                continue;
+                            }
+
+                            // CASE A: Follow Check OFF tha, user ne privacy unlock karne ke liye "Hi" (ya koi bhi message) bheja
+                            if (pendingClaim.type === 'dm_unlock') {
+                                console.log(`[DM UNLOCK DELIVER] Sending pending coupon to user ${senderId}`);
+                                await removePendingClaim(senderId);
+                                await deliverCouponToUser({
+                                    webhookAccountId,
+                                    recipientId: senderId,
+                                    commentId: null,
+                                    mediaId: pendingClaim.mediaId,
+                                    rawCommentText: pendingClaim.rawCommentText,
+                                    matchedKeyword: pendingClaim.matchedKeyword,
+                                    language: pendingClaim.language,
+                                    couponCode: pendingClaim.couponCode,
+                                    customDmMessage: pendingClaim.customDmMessage,
+                                    reelUrl: pendingClaim.reelUrl,
+                                    followCheck: pendingClaim.followCheck
+                                });
+                                continue;
+                            }
+
+                            // CASE B: Follow Check ON tha, user ne "DONE" ya "Hi" bheja
+                            if (pendingClaim.type === 'follow' && isFollowConfirmReply(messageText)) {
+                                console.log(`[2-STEP FOLLOW VERIFY] User ${senderId} replied "${messageText}"`);
+                                const followStatus = await checkIfUserFollows(senderId);
+
+                                if (followStatus.isFollowing) {
+                                    await removePendingClaim(senderId);
+                                    await deliverCouponToUser({
+                                        webhookAccountId,
+                                        recipientId: senderId,
+                                        commentId: null,
+                                        mediaId: pendingClaim.mediaId,
+                                        rawCommentText: pendingClaim.rawCommentText,
+                                        matchedKeyword: pendingClaim.matchedKeyword,
+                                        language: pendingClaim.language,
+                                        couponCode: pendingClaim.couponCode,
+                                        customDmMessage: pendingClaim.customDmMessage,
+                                        reelUrl: pendingClaim.reelUrl,
+                                        followCheck: pendingClaim.followCheck
+                                    });
+                                    continue;
+                                } else {
+                                    const retryMsg = await localizeDmMessage(
+                                        `Abhi aapka follow verify nahi hua hai 😊 Kripya @pinkilatestfashions.in ko follow karein aur phir niche DONE par tap karein! 🌸`,
+                                        pendingClaim.language
+                                    );
+                                    const quickReplies = [
+                                        { content_type: 'text', title: 'DONE ✅', payload: 'FOLLOW_DONE' }
+                                    ];
+                                    await sendInstagramMessage(webhookAccountId, senderId, retryMsg, null, quickReplies);
+                                    continue;
+                                }
+                            }
                         }
+
+                        // Normal AI Support Chat
+                        const replyText = await getSmartReply(messageText, senderId);
+                        await sendInstagramMessage(webhookAccountId, senderId, replyText);
                     }
                 }
             }
