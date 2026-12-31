@@ -543,7 +543,7 @@ async function searchWebsiteProducts(query = '', maxPrice = null) {
         matches = scored;
     }
 
-    const topResults = matches.slice(0, 4).map(({ product: p }) => ({
+    const topResults = matches.slice(0, 3).map(({ product: p }) => ({
         id: p.id,
         title: p.title,
         category: p.category,
@@ -588,11 +588,12 @@ async function askGrokAi(userText, historyMessages = [], isNewChat = false) {
         `PRODUCT & LIVE STOCK RULES:`,
         `- Whenever the user asks about any suit, outfit, color, fabric (cotton, georgette, silk, rayon, linen), size, price, budget, or stock availability, ALWAYS call the "search_products" tool first.`,
         `- Share the exact title, price, available sizes, stock status (In Stock / Out of Stock), and the exact "orderLink" returned by the tool so they can order directly.`,
+        `- Show max 3 best matching products and keep the total reply strictly under 750 characters.`,
         `- NEVER make up products, prices, or links on your own.`,
         `STRICT STYLE RULES:`,
         `1. NEVER use Markdown formatting like **, *, #, _, or [text](url). Write plain URLs directly so Instagram makes them clickable.`,
         `2. Talk smoothly and naturally like a real person on Instagram DM (in Hindi, Hinglish, English, or any Indian language matching the user).`,
-        `3. Keep replies short, easy to read, and complete in one message. Avoid long robotic essays or too many numbered lists unless really needed.`,
+        `3. Keep replies short, easy to read, and complete in one message.`,
         `4. Keep track of the ongoing chat so you don't repeat yourself.`,
         `5. ${isNewChat ? 'This is a fresh chat start; give a brief, warm greeting and ask how you can help.' : 'Do not repeat a welcome message in the middle of an ongoing conversation.'}`,
         `6. Only use store data and tool results. If something is outside store info, politely ask them to contact 8130748293.`
@@ -722,6 +723,7 @@ async function askGrokAi(userText, historyMessages = [], isNewChat = false) {
         }
 
         aiText = String(aiText)
+            .replace(/<think>[\s\S]*?<\/think>/gi, '') // Qwen ka thinking text hatane ke liye
             .replace(/\*\*/g, '')
             .replace(/^\s*\*\s+/gm, '• ')
             .replace(/[#_`]/g, '')
@@ -1096,8 +1098,24 @@ async function sendInstagramMessage(senderAccountId, recipientId, responseMessag
         return;
     }
 
+    // Agar message 950 characters se lamba hai to 2+ parts mein bhejein (Instagram 1000 char limit)
+    const fullText = String(responseMessage || '').trim();
+    if (!fullText) return;
+
+    if (fullText.length > 950 && !commentId) {
+        const chunks = fullText.match(/[\s\S]{1,900}(?:\s|$)/g) || [fullText.slice(0, 950)];
+        for (let i = 0; i < chunks.length; i++) {
+            const isLast = i === chunks.length - 1;
+            const part = chunks[i].trim();
+            if (part) {
+                await sendInstagramMessage(senderAccountId, recipientId, part, null, isLast ? quickReplies : null);
+            }
+        }
+        return;
+    }
+
     const recipientPayload = commentId ? { comment_id: commentId } : { id: recipientId };
-    const messagePayload = { text: responseMessage };
+    const messagePayload = { text: fullText.slice(0, 990) };
 
     if (!commentId && Array.isArray(quickReplies) && quickReplies.length > 0) {
         messagePayload.quick_replies = quickReplies;
@@ -1122,7 +1140,7 @@ async function sendInstagramMessage(senderAccountId, recipientId, responseMessag
                     `https://graph.facebook.com/v21.0/${igAccountId}/messages`,
                     {
                         recipient: recipientPayload,
-                        message: { text: responseMessage }
+                        message: { text: fullText.slice(0, 990) }
                     },
                     { params: { access_token: PAGE_ACCESS_TOKEN } }
                 );
@@ -1254,7 +1272,9 @@ async function localizeDmMessage(text, targetLanguage) {
             response.data.choices[0].message &&
             response.data.choices[0].message.content;
 
-        return translated ? String(translated).replace(/[*#"`]/g, '').trim() : text;
+        return translated
+            ? String(translated).replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/[*#"`]/g, '').trim()
+            : text;
     } catch (err) {
         console.warn('[LOCALIZE DM WARNING]', err.message);
         return text;
@@ -1311,7 +1331,7 @@ async function generatePublicCommentReply(commentText, matchedKeyword, language 
             response.data.choices[0].message.content;
 
         if (!reply) return fallbackReply;
-        return String(reply).replace(/[*#"`]/g, '').trim() || fallbackReply;
+        return String(reply).replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/[*#"`]/g, '').trim() || fallbackReply;
     } catch (err) {
         console.error('[COMMENT AI REPLY ERROR]', err.response ? err.response.data : err.message);
         return fallbackReply;
