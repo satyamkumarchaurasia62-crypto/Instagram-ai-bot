@@ -65,5 +65,19 @@
     "followCheck": true,
     "couponDelivered": true,
     "repliedAt": "2026-12-31T04:59:53.740Z"
+  },
+  {
+    "commenterId": "1203951355549297",
+    "commentId": "17983879179193124",
+    "mediaId": "17971426152212407",
+    "commentText": "free",
+    "matchedKeyword": "FREE",
+    "detectedLanguage": "Hinglish",
+    "couponCode": "Pinki700",
+    "reelUrl": "https://www.instagram.com/p/Dgz8vgqhNbY/",
+    "dmMessage": "Namaste! 💕 Hamari reel par comment karne ke liye thank you. Ye raha aapka special discount coupon code, shopping karte waqt zaroor use kijiyega! ✨\n\nCoupon Code: Pinki700",
+    "followCheck": false,
+    "couponDelivered": true,
+    "repliedAt": "2026-12-31T05:06:39.627Z"
   }
 ]
