@@ -24,5 +24,18 @@
     "followCheck": true,
     "couponDelivered": true,
     "repliedAt": "2026-12-31T03:34:37.440Z"
+  },
+  {
+    "commenterId": "1830100701588367",
+    "commentId": "18119278829213326",
+    "commentText": "satyam",
+    "matchedKeyword": "SATYAM",
+    "detectedLanguage": "Hinglish",
+    "couponCode": "Pinki788",
+    "reelUrl": "https://www.instagram.com/p/Dgz8vgqhNbY/?dmpr=MWVlZ3l2djEwenpsZA==",
+    "dmMessage": "check your dm enjoy 😉\n\nCoupon Code: Pinki788",
+    "followCheck": false,
+    "couponDelivered": true,
+    "repliedAt": "2026-12-31T04:20:41.934Z"
   }
 ]
