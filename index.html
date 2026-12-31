@@ -12,17 +12,32 @@
             padding: 20px;
         }
         .container {
-            max-width: 600px;
+            max-width: 700px;
             background: #ffffff;
             padding: 25px;
             border-radius: 10px;
             box-shadow: 0 4px 10px rgba(0,0,0,0.1);
             margin: auto;
+            margin-bottom: 25px;
         }
-        h2 {
+        .login-container {
+            max-width: 400px;
+            margin-top: 80px;
+        }
+        h2, h3 {
             color: #d63384;
             text-align: center;
             margin-bottom: 20px;
+        }
+        .header-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+        .header-bar h2 {
+            margin: 0;
+            text-align: left;
         }
         .form-group {
             margin-bottom: 15px;
@@ -33,22 +48,29 @@
             margin-bottom: 5px;
             color: #333;
         }
-        input[type="text"], textarea {
+        input[type="text"], input[type="password"], textarea, select {
             width: 100%;
             padding: 10px;
             border: 1px solid #ccc;
             border-radius: 5px;
             box-sizing: border-box;
+            font-size: 14px;
         }
         textarea {
             resize: vertical;
             height: 80px;
+        }
+        .row-flex {
+            display: flex;
+            gap: 10px;
+            align-items: center;
         }
         .checkbox-group {
             display: flex;
             align-items: center;
             gap: 10px;
             margin-top: 10px;
+            margin-bottom: 15px;
         }
         .checkbox-group input {
             width: 18px;
@@ -61,57 +83,315 @@
             padding: 12px;
             width: 100%;
             border-radius: 5px;
-            font-size: 16px;
+            font-size: 15px;
             font-weight: bold;
             cursor: pointer;
-            margin-top: 10px;
+            margin-top: 5px;
         }
         button:hover {
             background-color: #b0246c;
+        }
+        .btn-small {
+            width: auto;
+            padding: 8px 14px;
+            font-size: 13px;
+            margin-top: 0;
+        }
+        .btn-secondary {
+            background-color: #6c757d;
+        }
+        .btn-secondary:hover {
+            background-color: #545b62;
+        }
+        .btn-edit {
+            background-color: #0d6efd;
+        }
+        .btn-edit:hover {
+            background-color: #0b5ed7;
+        }
+        .btn-delete {
+            background-color: #dc3545;
+        }
+        .btn-delete:hover {
+            background-color: #bb2d3b;
+        }
+        .meta-info {
+            font-size: 12px;
+            color: #666;
+            margin-top: 5px;
+            background: #f8f9fa;
+            padding: 8px;
+            border-radius: 5px;
+            display: none;
+        }
+        .rule-card {
+            border: 1px solid #e2e6ea;
+            border-radius: 8px;
+            padding: 15px;
+            margin-bottom: 12px;
+            background: #fafafa;
+        }
+        .rule-card p {
+            margin: 5px 0;
+            font-size: 14px;
+            color: #333;
+        }
+        .rule-actions {
+            display: flex;
+            gap: 10px;
+            margin-top: 10px;
+        }
+        .badge {
+            display: inline-block;
+            background: #ffe3f0;
+            color: #d63384;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-weight: bold;
+            font-size: 12px;
+        }
+        .error-text {
+            color: #dc3545;
+            font-size: 13px;
+            text-align: center;
+            margin-top: 10px;
+            display: none;
         }
     </style>
 </head>
 <body>
 
-    <div class="container">
-        <h2>Pinki Latest Fashions - Bot Admin</h2>
-        
-        <form id="reelForm">
+    <!-- 1. LOGIN SCREEN (Default mein yahi dikhega) -->
+    <div id="loginBox" class="container login-container">
+        <h2>Admin Login</h2>
+        <form id="loginForm">
             <div class="form-group">
-                <label for="reelUrl">Instagram Reel URL:</label>
-                <input type="text" id="reelUrl" placeholder="https://www.instagram.com/reel/..." required>
+                <label for="adminPasswordInput">Enter Admin Password:</label>
+                <input type="password" id="adminPasswordInput" placeholder="Password daalein..." required autofocus>
             </div>
-
-            <div class="form-group">
-                <label for="keyword">Trigger Keyword:</label>
-                <input type="text" id="keyword" placeholder="Jaise: satyam" required>
-            </div>
-
-            <div class="form-group">
-                <label for="couponCode">Coupon Code:</label>
-                <input type="text" id="couponCode" placeholder="Jaise: PINKI100" required>
-            </div>
-
-            <div class="form-group">
-                <label for="dmMessage">Soft DM Message:</label>
-                <textarea id="dmMessage" placeholder="Namaste! Ye raha aapka coupon code..." required></textarea>
-            </div>
-
-            <div class="checkbox-group">
-                <input type="checkbox" id="followCheck" checked>
-                <label for="followCheck" style="margin-bottom: 0;">Check if user follows the page (Follower Check)</label>
-            </div>
-
-            <button type="submit">Save Reel Automation</button>
+            <button type="submit" id="loginBtn">Unlock Admin Panel</button>
+            <p id="loginError" class="error-text">Galat password! Dobara try karein.</p>
         </form>
     </div>
 
+    <!-- 2. MAIN ADMIN PANEL (Password sahi hone par hi dikhega) -->
+    <div id="adminPanel" style="display: none;">
+        <div class="container">
+            <div class="header-bar">
+                <h2 id="formTitle">Pinki Latest Fashions - Bot Admin</h2>
+                <button type="button" class="btn-small btn-delete" onclick="logout()">Logout</button>
+            </div>
+            
+            <form id="reelForm">
+                <input type="hidden" id="mediaId" required>
+                <input type="hidden" id="reelUrl">
+                <input type="hidden" id="caption">
+
+                <div class="form-group">
+                    <label for="postSelect">Select Instagram Reel / Post:</label>
+                    <div class="row-flex">
+                        <select id="postSelect" required>
+                            <option value="">-- Posts load ho rahi hain... --</option>
+                        </select>
+                        <button type="button" class="btn-small btn-secondary" onclick="loadInstagramPosts()">Refresh</button>
+                    </div>
+                    <div id="selectedMeta" class="meta-info"></div>
+                </div>
+
+                <div class="form-group">
+                    <label for="keyword">Trigger Keyword:</label>
+                    <input type="text" id="keyword" placeholder="Jaise: satyam" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="couponCode">Coupon Code:</label>
+                    <input type="text" id="couponCode" placeholder="Jaise: PINKI100" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="dmMessage">Soft DM Message:</label>
+                    <textarea id="dmMessage" placeholder="Namaste! Ye raha aapka coupon code..." required></textarea>
+                </div>
+
+                <div class="checkbox-group">
+                    <input type="checkbox" id="followCheck" checked>
+                    <label for="followCheck" style="margin-bottom: 0;">Check if user follows the page (Follower Check)</label>
+                </div>
+
+                <button type="submit" id="submitBtn">Save Reel Automation</button>
+                <button type="button" id="cancelEditBtn" class="btn-secondary" style="display:none;" onclick="resetFormMode()">Cancel Edit</button>
+            </form>
+        </div>
+
+        <div class="container">
+            <h3>Saved Reel Automations</h3>
+            <div id="savedList">
+                <p style="text-align:center; color:#666;">Loading saved automations...</p>
+            </div>
+        </div>
+    </div>
+
     <script>
+        let igPostsMap = {};
+        // Session storage mein password tab tak rahega jab tak browser tab khula hai
+        let adminPassword = sessionStorage.getItem('pinki_admin_pass') || '';
+
+        // Helper function: har API request mein password header bhejne ke liye
+        async function authFetch(url, options = {}) {
+            const headers = {
+                ...(options.headers || {}),
+                'x-admin-password': adminPassword
+            };
+            const res = await fetch(url, { ...options, headers });
+
+            // Agar password galat ya expire ho jaye to turant logout kar do
+            if (res.status === 401) {
+                logout();
+                throw new Error('Unauthorized');
+            }
+            return res;
+        }
+
+        // Page load hote hi check karo ki kya pehle se logged in hai
+        window.addEventListener('DOMContentLoaded', async () => {
+            if (adminPassword) {
+                const ok = await verifyPassword(adminPassword);
+                if (ok) {
+                    showAdminPanel();
+                    return;
+                }
+            }
+            showLoginBox();
+        });
+
+        // Login form submit
+        document.getElementById('loginForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            const passInput = document.getElementById('adminPasswordInput').value;
+            const errorEl = document.getElementById('loginError');
+            const loginBtn = document.getElementById('loginBtn');
+
+            errorEl.style.display = 'none';
+            loginBtn.textContent = 'Checking...';
+            loginBtn.disabled = true;
+
+            const isValid = await verifyPassword(passInput);
+
+            loginBtn.textContent = 'Unlock Admin Panel';
+            loginBtn.disabled = false;
+
+            if (isValid) {
+                adminPassword = passInput;
+                sessionStorage.setItem('pinki_admin_pass', passInput);
+                document.getElementById('adminPasswordInput').value = '';
+                showAdminPanel();
+            } else {
+                errorEl.style.display = 'block';
+            }
+        });
+
+        async function verifyPassword(password) {
+            try {
+                const res = await fetch('/api/admin-login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ password })
+                });
+                const data = await res.json();
+                return res.ok && data.success;
+            } catch (err) {
+                console.error("Login Error:", err);
+                return false;
+            }
+        }
+
+        function showAdminPanel() {
+            document.getElementById('loginBox').style.display = 'none';
+            document.getElementById('adminPanel').style.display = 'block';
+            loadInstagramPosts();
+            loadSavedRules();
+        }
+
+        function showLoginBox() {
+            document.getElementById('adminPanel').style.display = 'none';
+            document.getElementById('loginBox').style.display = 'block';
+        }
+
+        function logout() {
+            adminPassword = '';
+            sessionStorage.removeItem('pinki_admin_pass');
+            showLoginBox();
+        }
+
+        // 1. Instagram se recent Reels/Posts load karna
+        async function loadInstagramPosts() {
+            const select = document.getElementById('postSelect');
+            select.innerHTML = '<option value="">-- Posts load ho rahi hain... --</option>';
+
+            try {
+                const res = await authFetch('/api/instagram-posts');
+                const data = await res.json();
+
+                if (!data.success || !data.posts || data.posts.length === 0) {
+                    select.innerHTML = '<option value="">Koi post nahi mili</option>';
+                    return;
+                }
+
+                select.innerHTML = '<option value="">-- Apni Reel / Post chunein --</option>';
+                igPostsMap = {};
+
+                data.posts.forEach(post => {
+                    igPostsMap[post.id] = post;
+                    const shortCaption = post.caption
+                        ? post.caption.replace(/\n/g, ' ').substring(0, 60) + (post.caption.length > 60 ? '...' : '')
+                        : '(No Caption)';
+                    const dateStr = post.timestamp ? new Date(post.timestamp).toLocaleDateString('en-IN') : '';
+
+                    const option = document.createElement('option');
+                    option.value = post.id;
+                    option.textContent = `[${dateStr}] ${shortCaption}`;
+                    select.appendChild(option);
+                });
+            } catch (err) {
+                console.error(err);
+                select.innerHTML = '<option value="">Posts load karne mein error aaya</option>';
+            }
+        }
+
+        document.getElementById('postSelect').addEventListener('change', function() {
+            const id = this.value;
+            const metaBox = document.getElementById('selectedMeta');
+
+            if (id && igPostsMap[id]) {
+                const post = igPostsMap[id];
+                document.getElementById('mediaId').value = post.id;
+                document.getElementById('reelUrl').value = post.permalink || '';
+                document.getElementById('caption').value = post.caption || '(No Caption)';
+
+                metaBox.style.display = 'block';
+                metaBox.innerHTML = `<strong>Media ID:</strong> ${post.id} <br> <strong>Link:</strong> <a href="${post.permalink}" target="_blank">Open Post</a>`;
+            } else {
+                document.getElementById('mediaId').value = '';
+                document.getElementById('reelUrl').value = '';
+                document.getElementById('caption').value = '';
+                metaBox.style.display = 'none';
+            }
+        });
+
+        // 2. Save ya Update karna
         document.getElementById('reelForm').addEventListener('submit', async function(e) {
             e.preventDefault();
-            
+
+            const mediaId = document.getElementById('mediaId').value.trim();
+            if (!mediaId) {
+                alert("Kripya pehle ek Instagram Reel / Post select karein!");
+                return;
+            }
+
             const reelData = {
+                mediaId: mediaId,
                 reelUrl: document.getElementById('reelUrl').value,
+                caption: document.getElementById('caption').value,
                 keyword: document.getElementById('keyword').value.trim().toLowerCase(),
                 couponCode: document.getElementById('couponCode').value.trim(),
                 dmMessage: document.getElementById('dmMessage').value,
@@ -119,26 +399,128 @@
             };
 
             try {
-                const response = await fetch('/api/save-reel', {
+                const response = await authFetch('/api/save-reel', {
                     method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    },
+                    headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(reelData)
                 });
 
                 const result = await response.json();
                 if (result.success) {
-                    alert(result.message);
-                    document.getElementById('reelForm').reset();
+                    alert(result.message || "Saved successfully!");
+                    resetFormMode();
+                    loadSavedRules();
                 } else {
-                    alert("Kuch gadbad ho gayi!");
+                    alert(result.message || "Kuch gadbad ho gayi!");
                 }
             } catch (err) {
                 console.error("Error:", err);
                 alert("Server se connect nahi ho pa raha hai!");
             }
         });
+
+        // 3. Database mein saved rules ki list dikhana
+        async function loadSavedRules() {
+            const listDiv = document.getElementById('savedList');
+            try {
+                const res = await authFetch('/api/reels');
+                const data = await res.json();
+
+                if (!data.success || !data.reels || data.reels.length === 0) {
+                    listDiv.innerHTML = '<p style="text-align:center; color:#666;">Abhi koi automation saved nahi hai.</p>';
+                    return;
+                }
+
+                listDiv.innerHTML = '';
+                data.reels.forEach(rule => {
+                    const card = document.createElement('div');
+                    card.className = 'rule-card';
+
+                    const shortCap = rule.caption
+                        ? rule.caption.substring(0, 80) + (rule.caption.length > 80 ? '...' : '')
+                        : '(No Caption)';
+
+                    card.innerHTML = `
+                        <p><strong>Post:</strong> ${shortCap}</p>
+                        <p><strong>Media ID:</strong> <code>${rule.mediaId}</code> ${rule.reelUrl ? `| <a href="${rule.reelUrl}" target="_blank">View Reel</a>` : ''}</p>
+                        <p><strong>Keyword:</strong> <span class="badge">${rule.keyword}</span> &nbsp; <strong>Coupon:</strong> <span class="badge">${rule.couponCode}</span></p>
+                        <p><strong>DM:</strong> ${rule.dmMessage}</p>
+                        <p><strong>Follow Check:</strong> ${rule.followCheck ? 'ON' : 'OFF'}</p>
+                        <div class="rule-actions">
+                            <button type="button" class="btn-small btn-edit" onclick='editRule(${JSON.stringify(rule).replace(/'/g, "&#39;")})'>Edit</button>
+                            <button type="button" class="btn-small btn-delete" onclick="deleteRule('${rule.mediaId}')">Delete</button>
+                        </div>
+                    `;
+                    listDiv.appendChild(card);
+                });
+            } catch (err) {
+                console.error(err);
+                listDiv.innerHTML = '<p style="text-align:center; color:red;">Saved rules load nahi ho paye.</p>';
+            }
+        }
+
+        // 4. Edit button
+        function editRule(rule) {
+            const select = document.getElementById('postSelect');
+
+            if (!Array.from(select.options).some(opt => opt.value === rule.mediaId)) {
+                const opt = document.createElement('option');
+                opt.value = rule.mediaId;
+                opt.textContent = `[Saved] ${(rule.caption || rule.mediaId).substring(0, 50)}`;
+                select.appendChild(opt);
+            }
+
+            select.value = rule.mediaId;
+            document.getElementById('mediaId').value = rule.mediaId;
+            document.getElementById('reelUrl').value = rule.reelUrl || '';
+            document.getElementById('caption').value = rule.caption || '';
+            document.getElementById('keyword').value = rule.keyword;
+            document.getElementById('couponCode').value = rule.couponCode;
+            document.getElementById('dmMessage').value = rule.dmMessage;
+            document.getElementById('followCheck').checked = !!rule.followCheck;
+
+            const metaBox = document.getElementById('selectedMeta');
+            metaBox.style.display = 'block';
+            metaBox.innerHTML = `<strong>Editing Media ID:</strong> ${rule.mediaId}`;
+
+            document.getElementById('formTitle').textContent = "Edit Reel Automation";
+            document.getElementById('submitBtn').textContent = "Update Automation";
+            document.getElementById('cancelEditBtn').style.display = "block";
+
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function resetFormMode() {
+            document.getElementById('reelForm').reset();
+            document.getElementById('mediaId').value = '';
+            document.getElementById('reelUrl').value = '';
+            document.getElementById('caption').value = '';
+            document.getElementById('selectedMeta').style.display = 'none';
+            document.getElementById('formTitle').textContent = "Pinki Latest Fashions - Bot Admin";
+            document.getElementById('submitBtn').textContent = "Save Reel Automation";
+            document.getElementById('cancelEditBtn').style.display = "none";
+        }
+
+        // 5. Delete button
+        async function deleteRule(mediaId) {
+            if (!confirm("Kya aap is reel ka automation permanently delete karna chahte hain?")) return;
+
+            try {
+                const res = await authFetch(`/api/delete-reel/${encodeURIComponent(mediaId)}`, {
+                    method: 'DELETE'
+                });
+                const result = await res.json();
+                if (result.success) {
+                    alert("Deleted successfully!");
+                    loadSavedRules();
+                } else {
+                    alert(result.message || "Delete karne mein dikkat aayi.");
+                }
+            } catch (err) {
+                console.error(err);
+                alert("Server error!");
+            }
+        }
     </script>
 
 </body>
