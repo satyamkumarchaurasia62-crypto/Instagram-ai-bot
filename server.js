@@ -3,6 +3,7 @@ const bodyParser = require('body-parser');
 const axios = require('axios');
 const path = require('path');
 const fs = require('fs');
+const vm = require('vm');
 
 let config = {};
 try {
@@ -61,7 +62,7 @@ const GROK_MODEL = (
     'llama-3.3-70b-versatile'
 ).trim();
 
-// GitHub repo aur token
+// Bot GitHub repo aur token
 const GITHUB_TOKEN = (process.env.GITHUB_TOKEN || '').trim();
 const GITHUB_REPO = (process.env.GITHUB_REPO || 'satyamkumarchaurasia62-crypto/Instagram-ai-bot').trim();
 const GITHUB_BRANCH = (process.env.GITHUB_BRANCH || 'main').trim();
@@ -69,6 +70,17 @@ const GITHUB_REELS_PATH = (process.env.GITHUB_REELS_PATH || 'reels-data.json').t
 const GITHUB_USERS_PATH = (process.env.GITHUB_USERS_PATH || 'users-history.json').trim();
 const GITHUB_FAQ_PATH = (process.env.GITHUB_FAQ_PATH || 'faq.json').trim();
 const GITHUB_PENDING_PATH = (process.env.GITHUB_PENDING_PATH || 'pending-claims.json').trim();
+
+// Website product.js (GitHub) settings
+const WEBSITE_GITHUB_TOKEN = (process.env.WEBSITE_GITHUB_TOKEN || GITHUB_TOKEN || '').trim();
+const WEBSITE_GITHUB_REPO = (process.env.WEBSITE_GITHUB_REPO || 'satyamkumarchaurasia62-crypto/pinki-latest-fashion').trim();
+const WEBSITE_GITHUB_BRANCH = (process.env.WEBSITE_GITHUB_BRANCH || 'main').trim();
+const WEBSITE_PRODUCTS_PATH = (process.env.WEBSITE_PRODUCTS_PATH || 'product.js').trim();
+const WEBSITE_BASE_URL = (process.env.WEBSITE_BASE_URL || 'https://pinkilatestfashions.in').trim().replace(/\/+$/, '');
+
+let CACHED_WEBSITE_PRODUCTS = [];
+let LAST_PRODUCTS_FETCH_AT = 0;
+const PRODUCTS_CACHE_TTL_MS = 2 * 60 * 1000; // Har 2 minute mein fresh load hoga
 
 const ENV_INSTAGRAM_ACCOUNT_ID = (
     process.env.INSTAGRAM_ACCOUNT_ID ||
@@ -234,7 +246,6 @@ async function upsertPendingClaim(claimObj) {
     const latestPending = await loadArrayFromTargetFile(GITHUB_PENDING_PATH, PENDING_CLAIMS);
     const now = Date.now();
 
-    // Purane expired claims saaf karein aur same user ka purana entry replace karein
     const cleaned = latestPending.filter(
         (item) =>
             item &&
@@ -437,6 +448,125 @@ async function transcribeInstagramAudio(audioUrl) {
     }
 }
 
+// GitHub se product.js fetch karke PINKI_MART_PRODUCTS array nikalna
+async function fetchWebsiteProducts() {
+    const now = Date.now();
+    if (CACHED_WEBSITE_PRODUCTS.length > 0 && (now - LAST_PRODUCTS_FETCH_AT < PRODUCTS_CACHE_TTL_MS)) {
+        return CACHED_WEBSITE_PRODUCTS;
+    }
+
+    if (!WEBSITE_GITHUB_TOKEN || !WEBSITE_GITHUB_REPO) {
+        console.warn('[PRODUCTS FETCH] WEBSITE_GITHUB_TOKEN ya REPO missing hai.');
+        return CACHED_WEBSITE_PRODUCTS;
+    }
+
+    try {
+        const apiUrl = `https://api.github.com/repos/${WEBSITE_GITHUB_REPO}/contents/${WEBSITE_PRODUCTS_PATH}`;
+        const res = await axios.get(apiUrl, {
+            params: { ref: WEBSITE_GITHUB_BRANCH, t: Date.now() },
+            headers: {
+                Authorization: `Bearer ${WEBSITE_GITHUB_TOKEN}`,
+                Accept: 'application/vnd.github+json',
+                'X-GitHub-Api-Version': '2022-11-28'
+            },
+            timeout: 12000
+        });
+
+        const base64Content = (res.data && res.data.content) ? res.data.content.replace(/\n/g, '') : '';
+        if (!base64Content) return CACHED_WEBSITE_PRODUCTS;
+
+        const jsCode = Buffer.from(base64Content, 'base64').toString('utf8');
+
+        // Safe sandbox mein product.js run karke array nikalna
+        const sandbox = { module: { exports: {} }, exports: {}, window: {} };
+        vm.runInNewContext(jsCode, sandbox, { timeout: 1000 });
+
+        const extracted =
+            (sandbox.module && sandbox.module.exports && sandbox.module.exports.PINKI_MART_PRODUCTS) ||
+            (sandbox.window && sandbox.window.PINKI_MART_PRODUCTS) ||
+            [];
+
+        if (Array.isArray(extracted) && extracted.length > 0) {
+            CACHED_WEBSITE_PRODUCTS = extracted;
+            LAST_PRODUCTS_FETCH_AT = now;
+            console.log(`[PRODUCTS SYNC] Loaded ${extracted.length} products from ${WEBSITE_PRODUCTS_PATH}`);
+        }
+        return CACHED_WEBSITE_PRODUCTS;
+    } catch (err) {
+        console.error('[PRODUCTS FETCH ERROR]', err.response ? err.response.data : err.message);
+        return CACHED_WEBSITE_PRODUCTS;
+    }
+}
+
+// Customer ke sawal ke hisaab se matching products + stock + link nikalna
+async function searchWebsiteProducts(query = '', maxPrice = null) {
+    const products = await fetchWebsiteProducts();
+    if (!Array.isArray(products) || products.length === 0) {
+        return { found: false, message: 'Abhi product catalog load nahi ho paya.' };
+    }
+
+    const cleanQuery = String(query || '').toLowerCase().trim();
+    const tokens = cleanQuery.split(/\s+/).filter((t) => t.length > 1);
+
+    let scored = products.map((p) => {
+        const haystack = [
+            p.id,
+            p.title,
+            p.category,
+            p.fabric,
+            p.design,
+            p.color,
+            p.description,
+            ...(Array.isArray(p.keywords) ? p.keywords : [])
+        ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+
+        let score = 0;
+        if (cleanQuery && haystack.includes(cleanQuery)) score += 5;
+        for (const token of tokens) {
+            if (haystack.includes(token)) score += 2;
+        }
+        return { product: p, score };
+    });
+
+    if (maxPrice && Number(maxPrice) > 0) {
+        scored = scored.filter((item) => Number(item.product.price) <= Number(maxPrice));
+    }
+
+    let matches = tokens.length > 0
+        ? scored.filter((s) => s.score > 0).sort((a, b) => b.score - a.score)
+        : scored;
+
+    if (matches.length === 0 && (cleanQuery === '' || cleanQuery.includes('all') || cleanQuery.includes('suit') || cleanQuery.includes('collection'))) {
+        matches = scored;
+    }
+
+    const topResults = matches.slice(0, 4).map(({ product: p }) => ({
+        id: p.id,
+        title: p.title,
+        category: p.category,
+        fabric: p.fabric,
+        color: p.color,
+        price: p.price,
+        mrp: p.mrp,
+        inStock: Boolean(p.inStock),
+        sizes: Array.isArray(p.sizes) ? p.sizes : [],
+        orderLink: `${WEBSITE_BASE_URL}/?product=${encodeURIComponent(p.id)}`
+    }));
+
+    if (topResults.length === 0) {
+        return {
+            found: false,
+            message: 'Is query se koi exact product nahi mila.',
+            storeLink: WEBSITE_BASE_URL
+        };
+    }
+
+    return { found: true, count: topResults.length, products: topResults };
+}
+
 async function askGrokAi(userText, historyMessages = [], isNewChat = false) {
     if (!GROK_API_KEY) {
         console.error('[GROQ CONFIG ERROR] API Key missing hai!');
@@ -452,16 +582,20 @@ async function askGrokAi(userText, historyMessages = [], isNewChat = false) {
         : '[]';
 
     const systemPrompt = [
-        `You are a warm, friendly, and human-like customer support assistant for "${STORE_NAME}" on Instagram DM.`,
+        `You are a warm, friendly, and human-like customer support & shopping assistant for "${STORE_NAME}" on Instagram DM.`,
         `Official store data and policies (JSON):`,
         faqContext,
+        `PRODUCT & LIVE STOCK RULES:`,
+        `- Whenever the user asks about any suit, outfit, color, fabric (cotton, georgette, silk, rayon, linen), size, price, budget, or stock availability, ALWAYS call the "search_products" tool first.`,
+        `- Share the exact title, price, available sizes, stock status (In Stock / Out of Stock), and the exact "orderLink" returned by the tool so they can order directly.`,
+        `- NEVER make up products, prices, or links on your own.`,
         `STRICT STYLE RULES:`,
-        `1. NEVER use Markdown formatting like **, *, #, _, or bullet symbols. Write in plain, clean text only.`,
+        `1. NEVER use Markdown formatting like **, *, #, _, or [text](url). Write plain URLs directly so Instagram makes them clickable.`,
         `2. Talk smoothly and naturally like a real person on Instagram DM (in Hindi, Hinglish, English, or any Indian language matching the user).`,
         `3. Keep replies short, easy to read, and complete in one message. Avoid long robotic essays or too many numbered lists unless really needed.`,
         `4. Keep track of the ongoing chat so you don't repeat yourself.`,
         `5. ${isNewChat ? 'This is a fresh chat start; give a brief, warm greeting and ask how you can help.' : 'Do not repeat a welcome message in the middle of an ongoing conversation.'}`,
-        `6. Only use the store data above for policies. If something is outside store info, politely ask them to contact 8130748293.`
+        `6. Only use store data and tool results. If something is outside store info, politely ask them to contact 8130748293.`
     ].join('\n');
 
     const safeHistory = Array.isArray(historyMessages)
@@ -476,6 +610,30 @@ async function askGrokAi(userText, historyMessages = [], isNewChat = false) {
         { role: 'user', content: String(userText || '').trim() }
     ];
 
+    const tools = [
+        {
+            type: 'function',
+            function: {
+                name: 'search_products',
+                description: 'Search Pinki Latest Fashions catalog for live stock, price, sizes, fabric, color, and direct product order link.',
+                parameters: {
+                    type: 'object',
+                    properties: {
+                        query: {
+                            type: 'string',
+                            description: 'Product name, color, fabric, category, or style e.g. "pink cotton suit", "sharara", "alia cut", "PM-101", or "" for general collection.'
+                        },
+                        maxPrice: {
+                            type: 'number',
+                            description: 'Optional maximum budget in INR if user mentions a price limit e.g. 1000 or 1500.'
+                        }
+                    },
+                    required: ['query']
+                }
+            }
+        }
+    ];
+
     try {
         console.log(`[GROQ REQUEST] URL: ${GROK_API_URL} | Model: ${GROK_MODEL} | History: ${safeHistory.length}`);
         const response = await axios.post(
@@ -483,6 +641,8 @@ async function askGrokAi(userText, historyMessages = [], isNewChat = false) {
             {
                 model: GROK_MODEL,
                 messages: payloadMessages,
+                tools,
+                tool_choice: 'auto',
                 temperature: 0.5,
                 max_tokens: 500
             },
@@ -495,17 +655,70 @@ async function askGrokAi(userText, historyMessages = [], isNewChat = false) {
             }
         );
 
-        let aiText =
+        const firstMessage =
             response &&
             response.data &&
             Array.isArray(response.data.choices) &&
             response.data.choices[0] &&
-            response.data.choices[0].message &&
-            response.data.choices[0].message.content;
+            response.data.choices[0].message;
+
+        if (!firstMessage) {
+            console.error('[GROQ EMPTY RESPONSE]', JSON.stringify(response.data));
+            return { ok: false, text: null, error: 'EMPTY_RESPONSE', raw: response.data };
+        }
+
+        let aiText = firstMessage.content || '';
+
+        // Agar Groq ne search_products tool call kiya hai:
+        if (Array.isArray(firstMessage.tool_calls) && firstMessage.tool_calls.length > 0) {
+            const toolCall = firstMessage.tool_calls[0];
+            let args = {};
+            try {
+                args = JSON.parse((toolCall.function && toolCall.function.arguments) || '{}');
+            } catch (e) {
+                args = { query: userText };
+            }
+
+            console.log('[TOOL CALL] search_products:', JSON.stringify(args));
+            const productResult = await searchWebsiteProducts(args.query || '', args.maxPrice || null);
+
+            const secondResponse = await axios.post(
+                GROK_API_URL,
+                {
+                    model: GROK_MODEL,
+                    messages: [
+                        ...payloadMessages,
+                        firstMessage,
+                        {
+                            role: 'tool',
+                            tool_call_id: toolCall.id,
+                            content: JSON.stringify(productResult)
+                        }
+                    ],
+                    temperature: 0.5,
+                    max_tokens: 500
+                },
+                {
+                    headers: {
+                        Authorization: `Bearer ${GROK_API_KEY}`,
+                        'Content-Type': 'application/json'
+                    },
+                    timeout: 15000
+                }
+            );
+
+            aiText =
+                secondResponse &&
+                secondResponse.data &&
+                Array.isArray(secondResponse.data.choices) &&
+                secondResponse.data.choices[0] &&
+                secondResponse.data.choices[0].message &&
+                secondResponse.data.choices[0].message.content;
+        }
 
         if (!aiText) {
             console.error('[GROQ EMPTY RESPONSE]', JSON.stringify(response.data));
-            return { ok: false, text: null, error: 'EMPTY_RESPONSE', raw: response.data };
+            return { ok: false, text: null, error: 'EMPTY_RESPONSE' };
         }
 
         aiText = String(aiText)
@@ -662,13 +875,14 @@ app.get('/api/instagram-posts', guardAdminPanel, async (req, res) => {
 });
 
 app.get('/api/test-groq', guardAdminPanel, async (req, res) => {
-    const testMsg = String(req.query.msg || 'Hi, mujhe order ke baare mein janna hai');
+    const testMsg = String(req.query.msg || 'Cotton suit under 1000 hai kya?');
     const result = await askGrokAi(testMsg, [], true);
     return res.json({
         ok: result.ok,
         configCheck: {
             hasApiKey: Boolean(GROK_API_KEY),
-            keyPrefix: GROK_API_KEY ? `${GROK_API_KEY.slice(0, 4)}...` : 'MISSING',
+            hasWebsiteToken: Boolean(WEBSITE_GITHUB_TOKEN),
+            productsLoaded: CACHED_WEBSITE_PRODUCTS.length,
             apiUrl: GROK_API_URL,
             model: GROK_MODEL
         },
@@ -838,7 +1052,15 @@ app.get('/api/faqs', guardAdminPanel, (req, res) => {
 app.get('/api/sync-github', guardAdminPanel, async (req, res) => {
     try {
         const result = await syncFromGitHub();
-        return res.json({ success: true, ...result, keywords: KEYWORD_COUPONS, reels: SAVED_REELS });
+        LAST_PRODUCTS_FETCH_AT = 0; // Force fresh product.js reload
+        const products = await fetchWebsiteProducts();
+        return res.json({
+            success: true,
+            ...result,
+            productsLoaded: products.length,
+            keywords: KEYWORD_COUPONS,
+            reels: SAVED_REELS
+        });
     } catch (err) {
         return res.status(500).json({ success: false, message: err.message });
     }
@@ -1240,12 +1462,10 @@ app.post('/webhook', async (req, res) => {
                             const reelUrl = (matchedRecord && matchedRecord.reelUrl) || '';
                             const followCheck = Boolean(matchedRecord && matchedRecord.followCheck);
 
-                            // Check karein ki user ne pehle kabhi DM kiya hai ya nahi (#230 = never DMed)
                             const userStatus = commenterId
                                 ? await checkIfUserFollows(commenterId)
                                 : { checked: false, isFollowing: false, needsConsent: false };
 
-                            // Public reply: agar kabhi DM nahi kiya (needsConsent), to inbox mein "Hi" bhejne ka hint dein
                             const publicReply = await generatePublicCommentReply(
                                 rawCommentText,
                                 matchedKeyword,
@@ -1254,7 +1474,7 @@ app.post('/webhook', async (req, res) => {
                             );
                             await replyToComment(commentId, publicReply);
 
-                            // LAYER 1: Duplicate Check (isi reel par pehle le chuka hai)
+                            // LAYER 1: Duplicate Check
                             const alreadyClaimed = USER_COMMENTS.some(
                                 (item) =>
                                     String(item.commenterId || '') === String(commenterId || '') &&
@@ -1272,7 +1492,7 @@ app.post('/webhook', async (req, res) => {
                                 continue;
                             }
 
-                            // LAYER 2: Agar Follow Check ON hai aur user follow nahi karta (ya #230 hai)
+                            // LAYER 2: Follow Check ON
                             if (followCheck && commenterId && !userStatus.isFollowing) {
                                 await upsertPendingClaim({
                                     userId: String(commenterId),
@@ -1298,8 +1518,7 @@ app.post('/webhook', async (req, res) => {
                                 continue;
                             }
 
-                            // LAYER 3: Agar Follow Check OFF hai par user ne kabhi DM nahi kiya (#230)
-                            // -> pending-claims.json mein save karein taaki "Hi" bhejte hi turant coupon mil jaye
+                            // LAYER 3: Follow Check OFF + Never DMed (#230)
                             if (!followCheck && commenterId && userStatus.needsConsent) {
                                 await upsertPendingClaim({
                                     userId: String(commenterId),
@@ -1316,8 +1535,6 @@ app.post('/webhook', async (req, res) => {
                                     createdAt: Date.now()
                                 });
 
-                                // Apni taraf se DM try bhi karein (agar user ki setting Everyone hogi to turant mil jayega)
-                                // History mein abhi save nahi karenge jab tak DM unlock na ho jaye
                                 await deliverCouponToUser({
                                     webhookAccountId,
                                     recipientId: commenterId,
@@ -1335,7 +1552,7 @@ app.post('/webhook', async (req, res) => {
                                 continue;
                             }
 
-                            // LAYER 4: Direct Coupon Delivery (purana user jo pehle DM kar chuka hai)
+                            // LAYER 4: Direct Coupon Delivery
                             await deliverCouponToUser({
                                 webhookAccountId,
                                 recipientId: commenterId,
@@ -1358,7 +1575,7 @@ app.post('/webhook', async (req, res) => {
                     }
                 }
 
-                // DM Messages Handler (Yahan "Hi" ya "DONE" aate hi pending-claims.json check hoga)
+                // DM Messages Handler
                 const messaging = entry.messaging || [];
                 for (const event of messaging) {
                     if (event.message && !event.message.is_echo) {
@@ -1389,7 +1606,7 @@ app.post('/webhook', async (req, res) => {
 
                         if (!messageText) continue;
 
-                        // STEP 2: pending-claims.json mein check karein ki is user ka koi bacha hua coupon hai kya
+                        // Pending Claims Check
                         const pendingClaim = PENDING_CLAIMS.find(
                             (item) =>
                                 item &&
@@ -1398,7 +1615,6 @@ app.post('/webhook', async (req, res) => {
                         );
 
                         if (pendingClaim) {
-                            // Duplicate safety check
                             const alreadyClaimed = USER_COMMENTS.some(
                                 (item) =>
                                     String(item.commenterId || '') === String(senderId) &&
@@ -1416,7 +1632,6 @@ app.post('/webhook', async (req, res) => {
                                 continue;
                             }
 
-                            // CASE A: Follow Check OFF tha, user ne privacy unlock karne ke liye "Hi" (ya koi bhi message) bheja
                             if (pendingClaim.type === 'dm_unlock') {
                                 console.log(`[DM UNLOCK DELIVER] Sending pending coupon to user ${senderId}`);
                                 await removePendingClaim(senderId);
@@ -1436,7 +1651,6 @@ app.post('/webhook', async (req, res) => {
                                 continue;
                             }
 
-                            // CASE B: Follow Check ON tha, user ne "DONE" ya "Hi" bheja
                             if (pendingClaim.type === 'follow' && isFollowConfirmReply(messageText)) {
                                 console.log(`[2-STEP FOLLOW VERIFY] User ${senderId} replied "${messageText}"`);
                                 const followStatus = await checkIfUserFollows(senderId);
@@ -1471,7 +1685,7 @@ app.post('/webhook', async (req, res) => {
                             }
                         }
 
-                        // Normal AI Support Chat
+                        // Normal AI Support + Live Product & Stock Search
                         const replyText = await getSmartReply(messageText, senderId);
                         await sendInstagramMessage(webhookAccountId, senderId, replyText);
                     }
@@ -1492,11 +1706,13 @@ app.listen(PORT, async () => {
     console.log('[ENV CHECK]', {
         hasAdminPassword: Boolean(ADMIN_PASSWORD),
         hasApiKey: Boolean(GROK_API_KEY),
-        hasIgToken: Boolean(PAGE_ACCESS_TOKEN)
+        hasIgToken: Boolean(PAGE_ACCESS_TOKEN),
+        hasWebsiteToken: Boolean(WEBSITE_GITHUB_TOKEN)
     });
     try {
         const syncRes = await syncFromGitHub();
-        console.log('Startup GitHub sync:', JSON.stringify(syncRes));
+        const products = await fetchWebsiteProducts();
+        console.log('Startup GitHub sync:', JSON.stringify({ ...syncRes, productsLoaded: products.length }));
     } catch (e) {
         console.warn('Startup GitHub sync failed:', e.message);
     }
