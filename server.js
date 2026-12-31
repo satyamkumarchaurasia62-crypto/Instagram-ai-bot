@@ -14,11 +14,11 @@ try {
 const app = express();
 app.use(bodyParser.json());
 
-// Cross-origin requests ke liye CORS headers
+// Cross-origin requests ke liye CORS headers (DELETE aur x-admin-password add kiya gaya hai)
 app.use((req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-admin-key');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-admin-key, x-admin-password');
     if (req.method === 'OPTIONS') {
         return res.sendStatus(200);
     }
@@ -34,9 +34,10 @@ const PAGE_ACCESS_TOKEN = (
     ''
 ).trim();
 
-const ADMIN_KEY = (process.env.ADMIN_KEY || '').trim();
+// .env se ADMIN_PASSWORD (ya purana ADMIN_KEY) uthayega
+const ADMIN_PASSWORD = (process.env.ADMIN_PASSWORD || process.env.ADMIN_KEY || '').trim();
 
-// Groq / Grok AI settings (Dono GROQ_ aur GROK_ env names support honge)
+// Groq / Grok AI settings
 const GROK_API_KEY = (
     process.env.GROQ_API_KEY ||
     process.env.GROK_API_KEY ||
@@ -88,8 +89,8 @@ let USER_COMMENTS = [];
 let FAQ_DATA = [];
 
 const USER_SESSIONS = new Map();
-const MAX_HISTORY_MESSAGES = 8; // Aakhiri 4 user + 4 assistant messages
-const SESSION_TIMEOUT_MS = 2 * 60 * 60 * 1000; // 2 ghante baad naya session
+const MAX_HISTORY_MESSAGES = 8;
+const SESSION_TIMEOUT_MS = 2 * 60 * 60 * 1000;
 const SMALL_FALLBACK_TEXT = `Maaf karna, abhi jawab taiyar nahi ho paya. Kripya thodi der baad dobara poochein.`;
 
 const REELS_DATA_PATH = path.join(__dirname, 'reels-data.json');
@@ -117,7 +118,6 @@ function normalizeRepoPath(filePath) {
     return String(filePath || '').trim().replace(/^\/+/, '');
 }
 
-// GitHub file se JSON array padhna
 async function readJsonFromGitHub(filePathInRepo) {
     const cleanPath = normalizeRepoPath(filePathInRepo);
     if (!GITHUB_TOKEN || !GITHUB_REPO || !cleanPath) {
@@ -151,7 +151,6 @@ async function readJsonFromGitHub(filePathInRepo) {
     }
 }
 
-// GitHub ki kisi bhi file mein data write/update karna
 async function saveJsonToGitHub(filePathInRepo, dataObject, commitMessage) {
     const cleanPath = normalizeRepoPath(filePathInRepo);
     if (!GITHUB_TOKEN || !GITHUB_REPO || !cleanPath) {
@@ -191,7 +190,6 @@ async function saveJsonToGitHub(filePathInRepo, dataObject, commitMessage) {
     };
 }
 
-// Kisi specific file se array uthana (pehle GitHub, phir local fallback)
 async function loadArrayFromTargetFile(targetFile, fallbackArray = []) {
     const cleanFile = normalizeRepoPath(targetFile || GITHUB_REELS_PATH);
     const ghRes = await readJsonFromGitHub(cleanFile);
@@ -213,7 +211,6 @@ async function loadArrayFromTargetFile(targetFile, fallbackArray = []) {
     return Array.isArray(fallbackArray) ? [...fallbackArray] : [];
 }
 
-// Kisi specific file mein seedha GitHub (aur local) mein write karna
 async function writeArrayToTargetFile(targetFile, dataArray, commitMessage) {
     const cleanFile = normalizeRepoPath(targetFile || GITHUB_REELS_PATH);
     const localPath = path.join(__dirname, cleanFile);
@@ -309,7 +306,6 @@ function appendToSession(senderId, role, content) {
     USER_SESSIONS.set(senderId, session);
 }
 
-// Instagram voice note ko Groq Whisper se text mein convert karna
 async function transcribeInstagramAudio(audioUrl) {
     if (!GROK_API_KEY || !audioUrl) return null;
 
@@ -355,7 +351,6 @@ async function transcribeInstagramAudio(audioUrl) {
     }
 }
 
-// Groq / AI se smart reply lene ka function (Clean, smooth, no-markdown)
 async function askGrokAi(userText, historyMessages = [], isNewChat = false) {
     if (!GROK_API_KEY) {
         console.error('[GROQ CONFIG ERROR] API Key missing hai!');
@@ -427,7 +422,6 @@ async function askGrokAi(userText, historyMessages = [], isNewChat = false) {
             return { ok: false, text: null, error: 'EMPTY_RESPONSE', raw: response.data };
         }
 
-        // Extra safety: galti se aaye markdown stars/hashes hata dein
         aiText = String(aiText)
             .replace(/\*\*/g, '')
             .replace(/^\s*\*\s+/gm, '• ')
@@ -462,7 +456,6 @@ async function getSmartReply(userText, senderId = null) {
     return SMALL_FALLBACK_TEXT;
 }
 
-// Comments ka data GitHub ki users file mein save karna
 async function recordUserComment(logEntry) {
     const usersTargetFile = normalizeRepoPath(logEntry.targetFile || GITHUB_USERS_PATH);
     const latestUsers = await loadArrayFromTargetFile(usersTargetFile, USER_COMMENTS);
@@ -491,15 +484,22 @@ async function recordUserComment(logEntry) {
     }
 }
 
+// Admin API Security Middleware (.env ke ADMIN_PASSWORD se check karega)
 function guardAdminPanel(req, res, next) {
-    if (!ADMIN_KEY) {
+    if (!ADMIN_PASSWORD) {
+        return res.status(500).json({ success: false, message: 'Server par ADMIN_PASSWORD set nahi hai!' });
+    }
+    const providedPass = (
+        req.headers['x-admin-password'] ||
+        req.headers['x-admin-key'] ||
+        req.query.key ||
+        ''
+    ).trim();
+
+    if (providedPass && providedPass === ADMIN_PASSWORD) {
         return next();
     }
-    const providedKey = req.query.key || req.headers['x-admin-key'];
-    if (providedKey === ADMIN_KEY) {
-        return next();
-    }
-    return res.status(401).send('Unauthorized');
+    return res.status(401).json({ success: false, message: 'Unauthorized! Galat password.' });
 }
 
 function resolveAdminHtmlPath() {
@@ -518,21 +518,66 @@ function resolveAdminHtmlPath() {
 
 const ADMIN_HTML_PATH = resolveAdminHtmlPath();
 
-app.get('/p', guardAdminPanel, (req, res) => {
+// HTML routes open rahenge kyunki HTML ke andar hi Login Screen hai
+app.get('/p', (req, res) => {
     if (!fs.existsSync(ADMIN_HTML_PATH)) {
         return res.status(404).send('index.html not found');
     }
     return res.sendFile(ADMIN_HTML_PATH);
 });
 
-app.get('/', guardAdminPanel, (req, res) => {
+app.get('/', (req, res) => {
     if (fs.existsSync(ADMIN_HTML_PATH)) {
         return res.sendFile(ADMIN_HTML_PATH);
     }
     return res.redirect('/p');
 });
 
-// Groq API ko browser se seedha test karne ka route
+// Admin Login Verify Route
+app.post('/api/admin-login', (req, res) => {
+    if (!ADMIN_PASSWORD) {
+        return res.status(500).json({ success: false, message: 'Server par ADMIN_PASSWORD set nahi hai!' });
+    }
+    const providedPass = String((req.body && req.body.password) || '').trim();
+    if (providedPass && providedPass === ADMIN_PASSWORD) {
+        return res.json({ success: true });
+    }
+    return res.status(401).json({ success: false, message: 'Galat password!' });
+});
+
+// Instagram se recent Reels / Posts fetch karna (Admin Panel dropdown ke liye)
+app.get('/api/instagram-posts', guardAdminPanel, async (req, res) => {
+    try {
+        if (!PAGE_ACCESS_TOKEN) {
+            return res.status(400).json({ success: false, message: 'INSTAGRAM_ACCESS_TOKEN missing hai!' });
+        }
+
+        const apiUrl = ENV_INSTAGRAM_ACCOUNT_ID
+            ? `https://graph.facebook.com/v21.0/${ENV_INSTAGRAM_ACCOUNT_ID}/media`
+            : `https://graph.instagram.com/me/media`;
+
+        const igRes = await axios.get(apiUrl, {
+            params: {
+                fields: 'id,caption,permalink,media_type,timestamp',
+                limit: 30,
+                access_token: PAGE_ACCESS_TOKEN
+            },
+            timeout: 15000
+        });
+
+        return res.json({
+            success: true,
+            posts: (igRes.data && igRes.data.data) ? igRes.data.data : []
+        });
+    } catch (err) {
+        console.error('IG Posts Fetch Error:', err.response ? err.response.data : err.message);
+        return res.status(500).json({
+            success: false,
+            message: 'Instagram posts fetch karne mein error aaya!'
+        });
+    }
+});
+
 app.get('/api/test-groq', guardAdminPanel, async (req, res) => {
     const testMsg = String(req.query.msg || 'Hi, mujhe order ke baare mein janna hai');
     const result = await askGrokAi(testMsg, [], true);
@@ -549,7 +594,7 @@ app.get('/api/test-groq', guardAdminPanel, async (req, res) => {
     });
 });
 
-// Admin index.html se aayi fields ko specified GitHub file mein save karne ka route
+// Save ya Update Reel Automation (mediaId ke base par)
 app.post('/api/save-reel', guardAdminPanel, async (req, res) => {
     try {
         const body = req.body || {};
@@ -558,32 +603,19 @@ app.post('/api/save-reel', guardAdminPanel, async (req, res) => {
         );
 
         const incomingFields = {};
+        if (body.mediaId !== undefined) incomingFields.mediaId = String(body.mediaId).trim();
+        if (body.caption !== undefined) incomingFields.caption = String(body.caption).trim();
         if (body.reelUrl !== undefined) incomingFields.reelUrl = String(body.reelUrl).trim();
         if (body.keyword !== undefined) incomingFields.keyword = String(body.keyword).trim().toLowerCase();
         if (body.couponCode !== undefined) incomingFields.couponCode = String(body.couponCode).trim();
         if (body.dmMessage !== undefined) incomingFields.dmMessage = String(body.dmMessage).trim();
         if (body.followCheck !== undefined) incomingFields.followCheck = Boolean(body.followCheck);
 
-        const reservedKeys = new Set([
-            'targetFile',
-            'filePath',
-            'file',
-            'reelUrl',
-            'keyword',
-            'couponCode',
-            'dmMessage',
-            'followCheck'
-        ]);
-        for (const [k, v] of Object.entries(body)) {
-            if (!reservedKeys.has(k) && v !== undefined) {
-                incomingFields[k] = v;
-            }
-        }
-
+        const hasMediaId = Boolean(incomingFields.mediaId);
         const hasKeyword = Boolean(incomingFields.keyword);
         const hasCoupon = Boolean(incomingFields.couponCode);
 
-        if (!hasKeyword && !hasCoupon && Object.keys(incomingFields).length === 0) {
+        if (!hasMediaId && !hasKeyword && !hasCoupon) {
             return res.status(400).json({
                 success: false,
                 message: 'Kam se kam ek valid field bhejein!'
@@ -595,11 +627,17 @@ app.post('/api/save-reel', guardAdminPanel, async (req, res) => {
             targetFile === normalizeRepoPath(GITHUB_USERS_PATH) ? USER_COMMENTS : SAVED_REELS
         );
 
-        const existingIndex = hasKeyword
-            ? currentList.findIndex(
+        // Pehle mediaId se match karein, agar mediaId nahi hai to keyword se
+        let existingIndex = -1;
+        if (hasMediaId) {
+            existingIndex = currentList.findIndex(
+                (item) => String(item.mediaId || '').trim() === incomingFields.mediaId
+            );
+        } else if (hasKeyword) {
+            existingIndex = currentList.findIndex(
                 (item) => String(item.keyword || '').trim().toLowerCase() === incomingFields.keyword
-            )
-            : -1;
+            );
+        }
 
         const record = existingIndex >= 0
             ? {
@@ -620,9 +658,6 @@ app.post('/api/save-reel', guardAdminPanel, async (req, res) => {
 
         if (targetFile === normalizeRepoPath(GITHUB_REELS_PATH)) {
             applyReelsToMemory(currentList);
-            if (hasKeyword && hasCoupon) {
-                KEYWORD_COUPONS[incomingFields.keyword.toUpperCase()] = incomingFields.couponCode;
-            }
         } else if (targetFile === normalizeRepoPath(GITHUB_USERS_PATH)) {
             USER_COMMENTS = currentList;
         } else if (targetFile === normalizeRepoPath(GITHUB_FAQ_PATH)) {
@@ -634,7 +669,7 @@ app.post('/api/save-reel', guardAdminPanel, async (req, res) => {
             githubStatus = await writeArrayToTargetFile(
                 targetFile,
                 currentList,
-                `Save to ${targetFile} (${incomingFields.keyword || 'record'})`
+                `Save/Update reel ${incomingFields.mediaId || incomingFields.keyword || 'record'}`
             );
         } catch (ghErr) {
             console.error('GitHub save error:', ghErr.response ? ghErr.response.data : ghErr.message);
@@ -647,8 +682,7 @@ app.post('/api/save-reel', guardAdminPanel, async (req, res) => {
         return res.json({
             success: true,
             targetFile,
-            savedFields: Object.keys(incomingFields),
-            message: `GitHub file "${targetFile}" mein save ho gaya!`,
+            message: existingIndex >= 0 ? 'Reel automation update ho gaya!' : 'Reel automation save ho gaya!',
             github: githubStatus,
             data: record
         });
@@ -658,6 +692,34 @@ app.post('/api/save-reel', guardAdminPanel, async (req, res) => {
             success: false,
             message: 'Server par save karte waqt error aaya!'
         });
+    }
+});
+
+// Delete Reel Automation (mediaId ke base par)
+app.delete('/api/delete-reel/:mediaId', guardAdminPanel, async (req, res) => {
+    try {
+        const targetId = String(req.params.mediaId || '').trim();
+        if (!targetId) {
+            return res.status(400).json({ success: false, message: 'mediaId missing hai!' });
+        }
+
+        const currentList = await loadArrayFromTargetFile(GITHUB_REELS_PATH, SAVED_REELS);
+        const filteredList = currentList.filter(
+            (item) => String(item.mediaId || '').trim() !== targetId
+        );
+
+        applyReelsToMemory(filteredList);
+
+        await writeArrayToTargetFile(
+            GITHUB_REELS_PATH,
+            filteredList,
+            `Delete reel automation ${targetId}`
+        );
+
+        return res.json({ success: true, message: 'Automation delete ho gaya!' });
+    } catch (err) {
+        console.error('Error in /api/delete-reel:', err);
+        return res.status(500).json({ success: false, message: 'Delete karte waqt error aaya!' });
     }
 });
 
@@ -694,7 +756,7 @@ app.get('/api/sync-github', guardAdminPanel, async (req, res) => {
     }
 });
 
-// 1. Webhook Verification (GET Endpoint for Meta Setup)
+// 1. Webhook Verification
 app.get('/webhook', (req, res) => {
     const VERIFY_TOKEN = process.env.VERIFY_TOKEN || 'pinkibotverify123';
 
@@ -720,7 +782,7 @@ async function sendInstagramMessage(senderAccountId, recipientId, responseMessag
 
     const igAccountId = ENV_INSTAGRAM_ACCOUNT_ID || senderAccountId;
     if (!igAccountId) {
-        console.error('Missing Instagram Business Account ID (set INSTAGRAM_ACCOUNT_ID in env or check webhook entry.id).');
+        console.error('Missing Instagram Business Account ID.');
         return;
     }
 
@@ -743,7 +805,6 @@ async function sendInstagramMessage(senderAccountId, recipientId, responseMessag
     }
 }
 
-// Kisi bhi Indian language mein comment ka meaning/name match karna + language detect karna
 async function matchCommentKeywordAndLanguage(rawCommentText, validKeywords) {
     const cleanText = String(rawCommentText || '').trim();
     if (!cleanText || !Array.isArray(validKeywords) || validKeywords.length === 0) {
@@ -751,13 +812,11 @@ async function matchCommentKeywordAndLanguage(rawCommentText, validKeywords) {
     }
 
     const upperText = cleanText.toUpperCase();
-    // 1. Fast direct English match
     const directMatch = validKeywords.find((kw) => upperText.includes(kw));
     if (directMatch) {
         return { matchedKeyword: directMatch, language: 'Hinglish' };
     }
 
-    // 2. AI semantic + transliteration match across all Indian languages
     if (!GROK_API_KEY || !GROK_API_URL || !GROK_MODEL) {
         return { matchedKeyword: null, language: 'Hinglish' };
     }
@@ -773,7 +832,7 @@ async function matchCommentKeywordAndLanguage(rawCommentText, validKeywords) {
                         content: [
                             `You are a strict keyword matcher for Instagram comments across ALL Indian languages (Hindi, Hinglish, Marathi, Tamil, Telugu, Bengali, Gujarati, Punjabi, Kannada, Malayalam, Odia, Urdu, English, etc.).`,
                             `Valid target keywords: ${JSON.stringify(validKeywords)}`,
-                            `Task: Check if the user's comment matches ANY target keyword by meaning, translation, transliteration (e.g. a name like "सत्यम" matching "SATYAM" or "पहला ऑर्डर" matching "FIRST ORDER"), or minor spelling typo.`,
+                            `Task: Check if the user's comment matches ANY target keyword by meaning, translation, transliteration, or minor spelling typo.`,
                             `If the comment is just general praise or unrelated (like "nice", "super", "mast", emojis only), set matchedKeyword to null.`,
                             `Respond ONLY with valid JSON: {"matchedKeyword": "EXACT_TARGET_KEYWORD_OR_NULL", "language": "Detected language name e.g. Hindi, Tamil, Bengali, Marathi, English, Hinglish"}`
                         ].join('\n')
@@ -813,7 +872,6 @@ async function matchCommentKeywordAndLanguage(rawCommentText, validKeywords) {
         const isValid = matched && validKeywords.includes(matched);
         const language = parsed.language ? String(parsed.language).trim() : 'Hinglish';
 
-        console.log(`[AI KEYWORD MATCH] Comment: "${cleanText}" => Keyword: ${isValid ? matched : 'NONE'} | Lang: ${language}`);
         return { matchedKeyword: isValid ? matched : null, language };
     } catch (err) {
         console.error('[AI KEYWORD MATCH ERROR]', err.response ? err.response.data : err.message);
@@ -821,7 +879,6 @@ async function matchCommentKeywordAndLanguage(rawCommentText, validKeywords) {
     }
 }
 
-// DM message ko user ki language mein translate/adapt karna (Coupon code hamesha English mein rahega)
 async function localizeDmMessage(text, targetLanguage) {
     const cleanLang = String(targetLanguage || 'Hinglish').trim();
     if (!text || cleanLang.toLowerCase() === 'hinglish' || cleanLang.toLowerCase() === 'english') {
@@ -873,7 +930,6 @@ async function localizeDmMessage(text, targetLanguage) {
     }
 }
 
-// Comment par AI se smooth aur pyara public reply banwana (user ki language mein)
 async function generatePublicCommentReply(commentText, matchedKeyword, language = 'Hinglish') {
     const fallbackReply = 'Check your DM! 😊';
     if (!GROK_API_KEY || !GROK_API_URL || !GROK_MODEL) {
@@ -923,7 +979,6 @@ async function generatePublicCommentReply(commentText, matchedKeyword, language 
     }
 }
 
-// Check karna ki user page ko follow karta hai ya nahi (Meta Graph API)
 async function checkIfUserFollows(userId) {
     if (!PAGE_ACCESS_TOKEN || !userId) return { checked: false, isFollowing: false };
 
@@ -936,13 +991,9 @@ async function checkIfUserFollows(userId) {
             timeout: 10000
         });
         const isFollowing = Boolean(res.data && res.data.is_user_follow_business);
-        console.log(`[FOLLOW CHECK] User ${userId} following: ${isFollowing}`);
         return { checked: true, isFollowing };
     } catch (err) {
-        console.warn(
-            '[FOLLOW CHECK WARNING]',
-            err.response ? JSON.stringify(err.response.data) : err.message
-        );
+        console.warn('[FOLLOW CHECK WARNING]', err.response ? JSON.stringify(err.response.data) : err.message);
         return { checked: false, isFollowing: false };
     }
 }
@@ -962,14 +1013,13 @@ async function replyToComment(commentId, replyText) {
     }
 }
 
-// 2. Webhook Event Handler (POST Endpoint for Messages & Comments)
+// 2. Webhook Event Handler
 app.post('/webhook', async (req, res) => {
     const body = req.body;
 
     console.log('Incoming Webhook Payload:', JSON.stringify(body, null, 2));
 
     if (body && body.sample) {
-        console.log('Meta Test Webhook Received Successfully!');
         return res.status(200).send('TEST_EVENT_RECEIVED');
     }
 
@@ -980,64 +1030,72 @@ app.post('/webhook', async (req, res) => {
 
                 const changes = entry.changes || [];
                 for (const change of changes) {
-                    console.log(`Detected change field: ${change.field}`);
-
                     if (change.field === 'comments' && change.value) {
-                        console.log('New Comment Received:', JSON.stringify(change.value));
-
                         const commentId = change.value.id;
                         const rawCommentText = String(change.value.text || '').trim();
                         const commenterId = change.value.from ? change.value.from.id : null;
+                        const incomingMediaId = change.value.media ? String(change.value.media.id).trim() : null;
 
                         if (commenterId && commenterId === (ENV_INSTAGRAM_ACCOUNT_ID || webhookAccountId)) {
                             continue;
                         }
 
-                        const validKeywords = Object.keys(KEYWORD_COUPONS);
+                        // Sirf isi Reel (incomingMediaId) ke liye saved rule dhundhein
+                        const reelSpecificRules = incomingMediaId
+                            ? SAVED_REELS.filter((item) => String(item.mediaId || '').trim() === incomingMediaId)
+                            : [];
+
+                        // Agar is reel ka koi rule saved nahi hai, to kisi doosri reel ka coupon mat bhejo
+                        if (reelSpecificRules.length === 0) {
+                            console.log(`[SKIP] Media ID ${incomingMediaId} ke liye koi automation set nahi hai.`);
+                            continue;
+                        }
+
+                        const validKeywords = reelSpecificRules
+                            .map((r) => String(r.keyword || '').trim().toUpperCase())
+                            .filter(Boolean);
+
                         const { matchedKeyword, language } = await matchCommentKeywordAndLanguage(
                             rawCommentText,
                             validKeywords
                         );
 
                         if (matchedKeyword && commentId) {
-                            const matchedRecord = SAVED_REELS.find(
+                            const matchedRecord = reelSpecificRules.find(
                                 (item) => String(item.keyword || '').trim().toUpperCase() === matchedKeyword
                             );
 
-                            const couponCode =
-                                (matchedRecord && matchedRecord.couponCode) || KEYWORD_COUPONS[matchedKeyword] || '';
+                            const couponCode = (matchedRecord && matchedRecord.couponCode) || '';
                             const customDmMessage =
                                 matchedRecord && matchedRecord.dmMessage ? String(matchedRecord.dmMessage).trim() : '';
                             const reelUrl = (matchedRecord && matchedRecord.reelUrl) || '';
                             const followCheck = Boolean(matchedRecord && matchedRecord.followCheck);
 
-                            // Public reply har baar normal aur pyara jayega (user ki language mein)
                             const publicReply = await generatePublicCommentReply(rawCommentText, matchedKeyword, language);
                             await replyToComment(commentId, publicReply);
 
-                            // LAYER 1: Check karein ki is user ko ye coupon pehle mil chuka hai ya nahi
+                            // LAYER 1: Check karein ki user ne ISI reel (incomingMediaId) ka coupon pehle liya hai ya nahi
                             const alreadyClaimed = USER_COMMENTS.some(
-                                (entry) =>
-                                    String(entry.commenterId || '') === String(commenterId || '') &&
-                                    String(entry.matchedKeyword || '').trim().toUpperCase() === matchedKeyword &&
-                                    entry.couponDelivered !== false
+                                (item) =>
+                                    String(item.commenterId || '') === String(commenterId || '') &&
+                                    String(item.mediaId || '') === String(incomingMediaId || '') &&
+                                    item.couponDelivered !== false
                             );
 
                             if (alreadyClaimed) {
-                                console.log(`[DUPLICATE BLOCKED] User ${commenterId} already claimed ${matchedKeyword}`);
+                                console.log(`[DUPLICATE BLOCKED] User ${commenterId} already claimed coupon for media ${incomingMediaId}`);
                                 const dupMsg = await localizeDmMessage(
-                                    `Namaste! Aapko "${matchedKeyword}" offer ka coupon pehle hi mil chuka hai. Har user ek hi baar ye coupon le sakta hai. 😊`,
+                                    `Namaste! Aapko is reel ka coupon pehle hi mil chuka hai. Har user ek hi baar ye coupon le sakta hai. 😊`,
                                     language
                                 );
                                 await sendInstagramMessage(webhookAccountId, commenterId, dupMsg, commentId);
                                 continue;
                             }
 
-                            // LAYER 2: Agar followCheck ON hai, to follow status verify karein
+                            // LAYER 2: Follower Check
                             if (followCheck && commenterId) {
                                 const followStatus = await checkIfUserFollows(commenterId);
                                 if (!followStatus.isFollowing) {
-                                    console.log(`[FOLLOW REQUIRED] User ${commenterId} is not following yet.`);
                                     const followMsg = await localizeDmMessage(
                                         `Namaste! Ye exclusive coupon sirf hamare followers ke liye hai. Kripya pehle @pinkilatestfashions.in ko follow karein aur phir dobara "${matchedKeyword}" comment karein! 🌸`,
                                         language
@@ -1047,14 +1105,13 @@ app.post('/webhook', async (req, res) => {
                                 }
                             }
 
-                            // LAYER 3: Dono condition pass hone par hi DM + Coupon bhejein
+                            // LAYER 3: Send DM + Coupon
                             const baseDmText = customDmMessage
                                 ? customDmMessage
                                 : `Namaste! Aapke "${matchedKeyword}" comment ke liye aapka coupon code hai:`;
 
                             let dmText = await localizeDmMessage(baseDmText, language);
 
-                            // Agar message mein coupon code nahi likha hai, to niche English mein jodein
                             if (couponCode && !dmText.toUpperCase().includes(couponCode.toUpperCase())) {
                                 dmText = `${dmText}\n\nCoupon Code: ${couponCode}`;
                             }
@@ -1064,6 +1121,7 @@ app.post('/webhook', async (req, res) => {
                             await recordUserComment({
                                 commenterId: commenterId || null,
                                 commentId,
+                                mediaId: incomingMediaId,
                                 commentText: rawCommentText,
                                 matchedKeyword,
                                 detectedLanguage: language,
@@ -1076,8 +1134,6 @@ app.post('/webhook', async (req, res) => {
                             });
                         }
                     } else if (change.field === 'messages' && change.value) {
-                        console.log('New Message via changes:', JSON.stringify(change.value));
-
                         const senderId = change.value.sender ? change.value.sender.id : null;
                         if (senderId) {
                             await sendInstagramMessage(webhookAccountId, senderId, 'Namaste! Ye Test Tool ka auto-reply hai.');
@@ -1093,14 +1149,12 @@ app.post('/webhook', async (req, res) => {
 
                         let messageText = event.message.text ? event.message.text.trim() : '';
 
-                        // Agar text nahi hai, to audio attachment check karein
                         if (!messageText && Array.isArray(event.message.attachments)) {
                             const audioAttachment = event.message.attachments.find(
                                 (att) => att && att.type === 'audio' && att.payload && att.payload.url
                             );
 
                             if (audioAttachment) {
-                                console.log(`Received Audio DM from ${senderId}`);
                                 const transcribed = await transcribeInstagramAudio(audioAttachment.payload.url);
                                 if (transcribed) {
                                     messageText = transcribed;
@@ -1116,7 +1170,6 @@ app.post('/webhook', async (req, res) => {
                         }
 
                         if (messageText) {
-                            console.log(`Processing DM from ${senderId}: ${messageText}`);
                             const replyText = await getSmartReply(messageText, senderId);
                             await sendInstagramMessage(webhookAccountId, senderId, replyText);
                         }
@@ -1135,11 +1188,10 @@ app.post('/webhook', async (req, res) => {
 
 app.listen(PORT, async () => {
     console.log(`Pinki Bot Server is running on port ${PORT}`);
-    console.log('[GROQ ENV CHECK]', {
+    console.log('[ENV CHECK]', {
+        hasAdminPassword: Boolean(ADMIN_PASSWORD),
         hasApiKey: Boolean(GROK_API_KEY),
-        keyPrefix: GROK_API_KEY ? `${GROK_API_KEY.slice(0, 4)}...` : 'MISSING',
-        apiUrl: GROK_API_URL,
-        model: GROK_MODEL
+        hasIgToken: Boolean(PAGE_ACCESS_TOKEN)
     });
     try {
         const syncRes = await syncFromGitHub();
