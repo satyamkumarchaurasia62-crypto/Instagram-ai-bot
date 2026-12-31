@@ -121,5 +121,19 @@
     "followCheck": false,
     "couponDelivered": true,
     "repliedAt": "2026-12-31T05:45:15.961Z"
+  },
+  {
+    "commenterId": "1500525768859742",
+    "commentId": "18109302128446817",
+    "mediaId": "18066423266645348",
+    "commentText": "free",
+    "matchedKeyword": "FREE",
+    "detectedLanguage": "Hinglish",
+    "couponCode": "Pinki1000",
+    "reelUrl": "https://www.instagram.com/p/DhAcFijSLG8/",
+    "dmMessage": "Hello! 🌸 Pinki Latest Fashions se judne ke liye shukriya. Aapke liye humne ye exclusive offer bheja hai—umeed hai aapko hamara collection pasand aayega! 💖\n\nCoupon Code: Pinki1000",
+    "followCheck": true,
+    "couponDelivered": true,
+    "repliedAt": "2026-12-31T05:47:39.325Z"
   }
 ]
